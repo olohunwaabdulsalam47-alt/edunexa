@@ -165,7 +165,6 @@ async function createTeacher(actor, schoolId, body, app) {
 async function createStudent(actor, schoolId, body) {
   const name = requireText(body.name, "Student name");
   const className = requireText(body.className, "Class");
-  if (actor.role !== "teacher" || !actor.assignedClasses.includes(className)) fail(403, "You are not authorized to mark attendance for this class.");
   const gender = cleanString(body.gender, 24);
   if (gender && !["male", "female", "other", "prefer_not_to_say"].includes(gender.toLowerCase())) fail(400, "Invalid gender value.");
   const studentId = makeStudentId();
@@ -216,6 +215,7 @@ async function createAttendance(actor, schoolId, body) {
   const date = requireText(body.date, "Attendance date", 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, "Attendance date must use YYYY-MM-DD.");
   const className = requireText(body.className, "Class");
+  if (actor.role !== "teacher" || !actor.assignedClasses.includes(className)) fail(403, "You are not authorized to mark attendance for this class.");
   if (!Array.isArray(body.entries) || body.entries.length < 1 || body.entries.length > 300) fail(400, "Attendance must contain between 1 and 300 student entries.");
   const seen = new Set();
   const entries = body.entries.map(entry => {
