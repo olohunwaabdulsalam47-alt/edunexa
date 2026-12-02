@@ -13,7 +13,7 @@ async function api(action,payload={}){if(!currentUser)throw new Error("Your sess
 function esc(v){return String(v??"").replace(/[&<>"\']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","\'":"&#39;"}[c]));}
 const titles={dashboard:"School Dashboard",students:"All Students",register:"Register Student",bulk:"Bulk Student Registration",attendance:"Attendance Management",classes:"Classes",teachers:"Teachers",settings:"School Settings"};
 let currentRole="administrator",teacherClasses=[];
-function showPage(id){if(currentRole==="teacher"&&!["dashboard","attendance"].includes(id))id="attendance";if(!$(id))return;document.querySelectorAll(".pages").forEach(p=>p.classList.toggle("active",p.id===id));document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===id));$("pageTitle").textContent=titles[id]||"EDUNEXA";$("sidebar").classList.remove("open");if(id==="students")renderStudents();if(id==="dashboard")renderDashboard();if(id==="attendance")renderAttendance();window.scrollTo({top:0,behavior:"smooth"});}
+function showPage(id){if(currentRole==="teacher"&&!["dashboard","attendance","register"].includes(id))id="attendance";if(!$(id))return;document.querySelectorAll(".pages").forEach(p=>p.classList.toggle("active",p.id===id));document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===id));$("pageTitle").textContent=titles[id]||"EDUNEXA";$("sidebar").classList.remove("open");if(id==="students")renderStudents();if(id==="dashboard")renderDashboard();if(id==="attendance")renderAttendance();window.scrollTo({top:0,behavior:"smooth"});}
 document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.page)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();showPage(b.dataset.go);}));$("menuBtn").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
 $("todayDate").textContent=new Date().toLocaleDateString("en-NG",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 function stats(){$("totalStudents").textContent=students.length;$("totalIds").textContent=students.filter(s=>s.studentId).length;$("totalClasses").textContent=new Set(students.map(s=>s.className).filter(Boolean)).size;}
@@ -50,8 +50,19 @@ onAuthStateChanged(auth,async user=>{
       document.querySelector(".profile-info strong").textContent=token.claims.teacherName||user.displayName||"Teacher";
       document.querySelector(".profile-info small").textContent=token.claims.teacherId||"Authorized Teacher";
       document.querySelector(".avatar").textContent="T";
-      document.querySelectorAll(".nav-link").forEach(b=>{if(!["dashboard","attendance"].includes(b.dataset.page))b.hidden=true;});
-      document.querySelectorAll("[data-go]").forEach(b=>{if(!["attendance"].includes(b.dataset.go))b.hidden=true;});
+      document.querySelectorAll(".nav-link").forEach(b=>{if(!["dashboard","attendance","register"].includes(b.dataset.page))b.hidden=true;});
+      document.querySelectorAll("[data-go]").forEach(b=>{if(!["attendance","register"].includes(b.dataset.go))b.hidden=true;});
+      const classInput=$("className");
+      if(classInput){
+        const classSelect=document.createElement("select");
+        classSelect.id="className";classSelect.name="className";classSelect.required=true;
+        classSelect.innerHTML=teacherClasses.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("");
+        classInput.replaceWith(classSelect);
+        const intro=document.querySelector("#register .page-intro p");
+        if(intro)intro.textContent="Register a new student in one of your assigned classes. EDUNEXA will generate the Student ID securely.";
+      }
+      const registerLink=document.querySelector('[data-page="register"]');
+      if(registerLink)registerLink.hidden=false;
       if($("teacherCreatePanel"))$("teacherCreatePanel").hidden=true;
       if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=false;
       if($("attendanceApprovalPanel"))$("attendanceApprovalPanel").hidden=true;
