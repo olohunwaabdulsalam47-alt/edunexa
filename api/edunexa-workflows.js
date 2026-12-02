@@ -14,7 +14,8 @@
  * Teacher-specific permissions remain disabled until the staff schema and
  * assignment model are verified. OMNIADMIN remains read-only.
  */
-import admin from "firebase-admin";\nimport crypto from "node:crypto";
+import admin from "firebase-admin";
+import { getStorage } from "firebase-admin/storage";\nimport crypto from "node:crypto";
 
 const PROJECT_ID = "edunexa-35d82";
 const PLATFORM_ADMIN_UID = "Dh3c7nXrmlVrZ9livLIgHNIGHYq2";
@@ -298,7 +299,7 @@ async function issueStudentUploadUrl(actor, schoolId, body, app) {
   const size = Number(body.size);
   if (!Number.isFinite(size) || size < 1 || size > maxBytes) fail(400, "File size exceeds the allowed limit.");
   const bucketName = cleanString(process.env.EDUNEXA_STORAGE_BUCKET, 180) || (PROJECT_ID + ".firebasestorage.app");
-  const bucket = admin.storage().bucket(bucketName);
+  const bucket = getStorage(app).bucket(bucketName);
   const fileId = crypto.randomUUID();
   const objectPath = "schools/" + schoolId + "/students/" + id + "/" + (isPhoto ? "photo/" : "documents/") + fileId + "-" + name;
   const file = bucket.file(objectPath);
@@ -337,7 +338,7 @@ async function studentFileDownloadUrl(actor, schoolId, body, app) {
   const fileSnap=await studentRef.collection("files").doc(fileId).get();
   if(!fileSnap.exists) fail(404,"Student file not found.");
   const data=fileSnap.data(), bucketName=cleanString(process.env.EDUNEXA_STORAGE_BUCKET,180)||(PROJECT_ID+".firebasestorage.app");
-  const [url]=await admin.storage().bucket(bucketName).file(data.objectPath).getSignedUrl({version:"v4",action:"read",expires:Date.now()+5*60*1000});
+  const [url]=await getStorage(app).bucket(bucketName).file(data.objectPath).getSignedUrl({version:"v4",action:"read",expires:Date.now()+5*60*1000});
   return {url,expiresInSeconds:300,name:data.name||""};
 }
 async function listStudentFiles(actor, schoolId, body) {
