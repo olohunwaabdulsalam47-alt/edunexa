@@ -140,13 +140,16 @@ async function createTeacher(actor, schoolId, body, app) {
   const assignedClasses = [...new Set((Array.isArray(body.assignedClasses)?body.assignedClasses:[])
     .map(v=>cleanString(v,80)).filter(Boolean))];
   if (!assignedClasses.length || assignedClasses.length > 30) fail(400, "Assign at least one valid class.");
+  const existingClasses = await actor.db.collection("students").where("schoolId","==",schoolId).limit(500).get();
+  const knownClasses = new Set(existingClasses.docs.map(d=>cleanString(d.data().className,80)).filter(Boolean));
+  if (assignedClasses.some(c=>!knownClasses.has(c))) fail(400, "Every assigned class must already contain at least one registered student.");
   const teacherId = "TCH-" + crypto.randomBytes(4).toString("hex").toUpperCase();
   const email = teacherId.toLowerCase() + "@teachers.edunexa.invalid";
   let user;
   try { user = await app.auth().createUser({ email, password, displayName:name, disabled:false }); }
   catch (e) { fail(409, "Teacher account could not be created. Check the password and try again."); }
   try {
-    await app.auth().setCustomUserClaims(user.uid, { edunexaRole:"teacher", schoolId, teacherId });
+    await app.auth().setCustomUserClaims(user.uid, { edunexaRole:"teacher", schoolId, teacherId, teacherName:name, assignedClasses });
     await actor.db.doc("teachers/" + user.uid).create({
       schoolId, teacherId, name, assignedClasses, active:true, authUid:user.uid,
       createdBy:actor.uid, createdAt:admin.firestore.FieldValue.serverTimestamp(),
@@ -279,6 +282,7 @@ async function requestCorrection(actor, schoolId, body) {
   const sessionRef = actor.db.doc("attendanceSessions/" + sessionId);
   const session = await sessionRef.get();
   if (!session.exists || session.data().schoolId !== schoolId || session.data().state !== "approved") fail(404, "Approved attendance session not found.");
+  if (actor.role === "teacher" && !actor.assignedClasses.includes(session.data().className)) fail(403, "You are not assigned to this class.");
   if (!session.data().entries.some(e => e.studentRecordId === studentRecordId)) fail(404, "Student is not part of this attendance session.");
   const ref = actor.db.collection("attendanceCorrections").doc();
   await ref.create({
@@ -298,6 +302,8 @@ async function reviewCorrection(actor, schoolId, body) {
     const correctionSnap = await tx.get(correctionRef);
     if (!correctionSnap.exists || correctionSnap.data().schoolId !== schoolId) fail(404, "Correction request not found.");
     const correction = correctionSnap.data();
+    const correctionSession = await tx.get(actor.db.doc("attendanceSessions/" + correction.sessionId));
+    if (actor.role !== "teacher" || !correctionSession.exists || !actor.assignedClasses.includes(correctionSession.data().className)) fail(403, "You are not assigned to review this class correction.");
     if (correction.status !== "pending") fail(409, "Correction request has already been reviewed.");
     if (decision === "approve") {
       const sessionRef = actor.db.doc("attendanceSessions/" + correction.sessionId);
@@ -330,6 +336,7 @@ async function attendanceReport(actor, schoolId, body) {
   const totals = { present: 0, absent: 0, late: 0, excused: 0, left_early: 0 };
   let sessions = 0;
   for (const doc of snap.docs) {
+    if (actor.role === "teacher" && !actor.assignedClasses.includes(doc.data().className)) continue;
     sessions++;
     for (const entry of doc.data().entries || []) if (Object.hasOwn(totals, entry.status)) totals[entry.status]++;
   }
