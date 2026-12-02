@@ -229,8 +229,8 @@ async function createAttendance(actor, schoolId, body) {
   const refs = entries.map(e => actor.db.doc("students/" + e.studentRecordId));
   const docs = await actor.db.getAll(...refs);
   for (const doc of docs) {
-    if (!doc.exists || doc.data().schoolId !== schoolId || doc.data().status !== "active") {
-      fail(400, "Every attendance student must be an active student in this school.");
+    if (!doc.exists || doc.data().schoolId !== schoolId || doc.data().status !== "active" || doc.data().className !== className) {
+      fail(400, "Every attendance student must be active, belong to this school and be in the selected class.");
     }
   }
   const sessionRef = actor.db.collection("attendanceSessions").doc();
