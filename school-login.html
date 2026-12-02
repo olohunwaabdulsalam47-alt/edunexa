@@ -334,7 +334,7 @@ footer{
 
     <div class="role-title">Select your account type</div>
 
-    <div class="role-options" role="group" aria-label="Account type"><button type="button" class="role-option selected" disabled><span class="role-icon">🛡️</span><strong>Administrator</strong></button><button type="button" class="role-option" disabled><span class="role-icon">🎓</span><strong>Teacher</strong></button><button type="button" class="role-option" disabled><span class="role-icon">👥</span><strong>Staff</strong></button></div>
+    <div class="role-options" role="group" aria-label="Account type"><button type="button" class="role-option selected" data-role="administrator" aria-pressed="true"><span class="role-icon">🛡️</span><strong>Administrator</strong></button><button type="button" class="role-option" data-role="teacher" aria-pressed="false"><span class="role-icon">🎓</span><strong>Teacher</strong></button><button type="button" class="role-option" disabled title="Staff sign-in is not enabled yet"><span class="role-icon">👥</span><strong>Staff</strong></button></div>
     <div id="roleDescription" class="role-description">
       Administrator access is for the authorised person managing
       the school's EDUNEXA account.
@@ -393,7 +393,7 @@ footer{
       </button>
     </form>
 
-    <div class="security-notice">Sign in with the administrator email and password used when your school was registered. Teacher and staff sign-in will be enabled after their secure account and permissions workflows are completed.</div>
+    <div class="security-notice">Sign in with the administrator email and password used when your school was registered. Teacher accounts use a school-issued Teacher ID and password. Staff sign-in is not enabled yet.</div>
     <div class="register-link">
       Is your school new to EDUNEXA?<br>
       <a href="./school-registration.html">Register Your School</a>
