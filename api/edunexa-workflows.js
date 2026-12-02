@@ -163,8 +163,10 @@ async function createTeacher(actor, schoolId, body, app) {
   return { teacherId, name, assignedClasses, temporaryPasswordProvided:true };
 }
 async function createStudent(actor, schoolId, body) {
+  if (actor.role !== "administrator" && actor.role !== "teacher" && !actor.platformAdmin) fail(403, "You are not authorized to register students.");
   const name = requireText(body.name, "Student name");
   const className = requireText(body.className, "Class");
+  if (actor.role === "teacher" && !actor.assignedClasses.includes(className)) fail(403, "You can register students only in your assigned classes.");
   const gender = cleanString(body.gender, 24);
   if (gender && !["male", "female", "other", "prefer_not_to_say"].includes(gender.toLowerCase())) fail(400, "Invalid gender value.");
   const studentId = makeStudentId();
@@ -368,7 +370,7 @@ export default async function handler(req, res) {
     const { schoolId } = await resolveSchool(actor, body.schoolId);
     if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && actor.role !== "teacher") fail(403, "Only an authorized teacher can record or submit attendance.");
     if (["attendance.approve", "attendance.correction.review"].includes(action) && actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance or review corrections.");
-    if (actor.role === "teacher" && ["students.create","students.update","students.status","teachers.create"].includes(action)) fail(403, "Teacher accounts cannot manage school records.");
+    if (actor.role === "teacher" && ["students.update","students.status","teachers.create"].includes(action)) fail(403, "Teachers may register students only in their assigned classes and cannot edit or manage existing records.");
     let result;
     switch (action) {
       case "students.list":
