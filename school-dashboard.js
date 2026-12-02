@@ -21,11 +21,20 @@ function renderDashboard(){stats();const rows=students.slice(0,5);$("recentStude
 function friendlyAction(value){return String(value||"School activity").replace(/[._]/g," ").replace(/\b\w/g,m=>m.toUpperCase());}
 async function loadOverview(){
  if(currentRole!=="administrator")return;
+ $("attendanceConnection").textContent="Checking…";
+ try {
  const d=await api("dashboard.overview");
+ $("attendanceConnection").textContent="Connected";
+ $("attendanceConnection").title="Secure dashboard and attendance workflow connection verified.";
  $("activeStudents").textContent=d.students.active;$("inactiveStudents").textContent=d.students.inactive;
  $("teacherCount").textContent=d.teachers.total;$("pendingAttendanceCount").textContent=d.attendanceAwaitingApproval;
  $("recentActivity").innerHTML=d.activity.length?d.activity.map(a=>'<div class="activity-item"><div class="activity-icon">•</div><div><strong>'+esc(friendlyAction(a.action))+'</strong><small>'+esc(a.actorType||"School account")+' · '+esc(a.createdAt?new Date(a.createdAt).toLocaleString("en-NG"):"Time unavailable")+'</small></div></div>').join(""):'<p class="empty">No recorded school activity yet.</p>';
  $("overviewNote").textContent=d.students.capped||d.teachers.capped?"Some dashboard counts reached the current display limit.":"Live counts are based on secure school records.";
+ } catch(error) {
+ $("attendanceConnection").textContent="Unavailable";
+ $("attendanceConnection").title="The secure dashboard connection could not be verified.";
+ throw error;
+ }
 }
 async function loadSchoolSettings(){
  const d=await api("school.preferences.get"),p=d.preferences||{};
