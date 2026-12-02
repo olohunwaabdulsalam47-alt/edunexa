@@ -330,7 +330,7 @@ async function studentFileDownloadUrl(actor, schoolId, body, app) {
   const fileSnap=await studentRef.collection("files").doc(fileId).get();
   if(!fileSnap.exists) fail(404,"Student file not found.");
   const data=fileSnap.data(), bucketName=cleanString(process.env.EDUNEXA_STORAGE_BUCKET,180)||(PROJECT_ID+".firebasestorage.app");
-  const [url]=await getStorage(app).bucket(bucketName).file(data.objectPath).getSignedUrl({version:"v4",action:"read",expires:Date.now()+5*60*1000});
+  const [url]=await admin.storage().bucket(bucketName).file(data.objectPath).getSignedUrl({version:"v4",action:"read",expires:Date.now()+5*60*1000});
   return {url,expiresInSeconds:300,name:data.name||""};
 }
 async function listStudentFiles(actor, schoolId, body) {
