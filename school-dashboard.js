@@ -3,6 +3,10 @@ import { getAuth,onAuthStateChanged,signOut } from "https://www.gstatic.com/fire
 import { getFirestore,doc,getDoc } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
 const firebaseConfig={apiKey:"AIzaSyCBER_osAqxgSuIw4CWn_CIZBCC6XurXtg",authDomain:"edunexa-35d82.firebaseapp.com",projectId:"edunexa-35d82",storageBucket:"edunexa-35d82.firebasestorage.app",messagingSenderId:"213289462930",appId:"1:213289462930:web:767ecc3b3428bd8c958a4b",measurementId:"G-C0X6G5RZJW"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
+window.__edunexaDashboardStarted=true;
+if(window.__edunexaDashboardWatchdog) clearTimeout(window.__edunexaDashboardWatchdog);
+function withTimeout(promise,ms,message){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+
 let currentUser=null,students=[],currentSessionId="";
 function notice(m,error=false){const b=$("connectionNotice");b.textContent=m;b.className="notice"+(error?" error":"");}
 async function api(action,payload={}){if(!currentUser)throw new Error("Your session expired. Sign in again.");const token=await currentUser.getIdToken();const r=await fetch("/api/edunexa-workflows",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action,...payload})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||"The request failed.");return d.result;}
@@ -23,4 +27,22 @@ $("submitAttendance").addEventListener("click",async()=>{if(!currentSessionId)re
 $("approveAttendance").addEventListener("click",async()=>{if(!currentSessionId||!confirm("Approve this attendance session?"))return;try{await api("attendance.approve",{sessionId:currentSessionId});$("attendanceSessionStatus").textContent="Attendance approved · "+currentSessionId;$("approveAttendance").disabled=true;}catch(e){alert(e.message);}});
 $("attendanceReportForm").addEventListener("submit",async e=>{e.preventDefault();try{const r=await api("attendance.report",{from:$("reportFrom").value,to:$("reportTo").value});$("attendanceReportOutput").textContent=`Approved sessions: ${r.sessions} · Present: ${r.totals.present} · Absent: ${r.totals.absent} · Late: ${r.totals.late} · Excused: ${r.totals.excused} · Left early: ${r.totals.left_early}`;}catch(err){$("attendanceReportOutput").textContent=err.message;}});
 $("logoutButton").addEventListener("click",async()=>{await signOut(auth);location.replace("./school-login.html");});
-onAuthStateChanged(auth,async user=>{if(!user){location.replace("./school-login.html");return;}currentUser=user;try{const s=await getDoc(doc(db,"schools",user.uid)),school=s.exists()?s.data():null;if(!school||school.ownerUid!==user.uid||school.status!=="approved"||String(school.adminEmail||"").toLowerCase()!==String(user.email||"").toLowerCase()){await signOut(auth);location.replace("./school-login.html");return;}document.querySelector(".profile-info strong").textContent=school.schoolName||school.adminName||"School Administrator";document.querySelector(".profile-info small").textContent=school.administratorId||"Verified school administrator";notice("CONNECTED — Your administrator session is verified. Student and attendance changes use the secure EDUNEXA server.");await loadStudents();}catch(err){notice("Secure workspace error: "+err.message,true);}});
+onAuthStateChanged(auth,async user=>{
+  if(!user){location.replace("./school-login.html");return;}
+  currentUser=user;
+  notice("Checking your Firebase school administrator record…");
+  try{
+    const s=await withTimeout(getDoc(doc(db,"schools",user.uid)),15000,"Firebase school-record check timed out. Check your connection and try signing in again.");
+    const school=s.exists()?s.data():null;
+    if(!school||school.ownerUid!==user.uid||school.status!=="approved"||String(school.adminEmail||"").toLowerCase()!==String(user.email||"").toLowerCase()){
+      await signOut(auth);location.replace("./school-login.html");return;
+    }
+    document.querySelector(".profile-info strong").textContent=school.schoolName||school.adminName||"School Administrator";
+    document.querySelector(".profile-info small").textContent=school.administratorId||"Verified school administrator";
+    notice("Administrator verified. Loading your school's student records…");
+    await withTimeout(loadStudents(),20000,"Your administrator session is valid, but loading student records timed out. Please refresh and try again.");
+    notice("CONNECTED — Your administrator session is verified. Student and attendance changes use the secure EDUNEXA server.");
+  }catch(err){
+    notice("Secure workspace error: "+(err&&err.message?err.message:"An unexpected verification error occurred."),true);
+  }
+});
