@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js";
-import { getAuth,onAuthStateChanged,signOut } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
+import { getAuth,onAuthStateChanged,signOut,sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
 import { getFirestore,doc,getDoc } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
 const firebaseConfig={apiKey:"AIzaSyCBER_osAqxgSuIw4CWn_CIZBCC6XurXtg",authDomain:"edunexa-35d82.firebaseapp.com",projectId:"edunexa-35d82",storageBucket:"edunexa-35d82.firebasestorage.app",messagingSenderId:"213289462930",appId:"1:213289462930:web:767ecc3b3428bd8c958a4b",measurementId:"G-C0X6G5RZJW"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
@@ -13,11 +13,29 @@ async function api(action,payload={}){if(!currentUser)throw new Error("Your sess
 function esc(v){return String(v??"").replace(/[&<>"\']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","\'":"&#39;"}[c]));}
 const titles={dashboard:"School Dashboard",students:"All Students",register:"Register Student",bulk:"Bulk Student Registration",attendance:"Attendance Management",classes:"Classes",teachers:"Teachers",settings:"School Settings"};
 let currentRole="administrator",teacherClasses=[];
-function showPage(id){if(currentRole==="teacher"&&!["dashboard","attendance","register"].includes(id))id="attendance";if(!$(id))return;document.querySelectorAll(".pages").forEach(p=>p.classList.toggle("active",p.id===id));document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===id));$("pageTitle").textContent=titles[id]||"EDUNEXA";$("sidebar").classList.remove("open");if(id==="students")renderStudents();if(id==="dashboard")renderDashboard();if(id==="attendance")renderAttendance();window.scrollTo({top:0,behavior:"smooth"});}
+function showPage(id){if(currentRole==="teacher"&&!["dashboard","attendance","register"].includes(id))id="attendance";if(!$(id))return;document.querySelectorAll(".pages").forEach(p=>p.classList.toggle("active",p.id===id));document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===id));$("pageTitle").textContent=titles[id]||"EDUNEXA";$("sidebar").classList.remove("open");if(id==="students")renderStudents();if(id==="dashboard"){renderDashboard();if(currentRole==="administrator")loadOverview().catch(e=>{$("overviewNote").textContent=e.message;});}if(id==="attendance")renderAttendance();if(id==="settings"&&currentRole==="administrator")loadSchoolSettings().catch(e=>$("preferencesStatus").textContent=e.message);window.scrollTo({top:0,behavior:"smooth"});}
 document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.page)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();showPage(b.dataset.go);}));$("menuBtn").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
 $("todayDate").textContent=new Date().toLocaleDateString("en-NG",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 function stats(){$("totalStudents").textContent=students.length;$("totalIds").textContent=students.filter(s=>s.studentId).length;$("totalClasses").textContent=new Set(students.map(s=>s.className).filter(Boolean)).size;}
 function renderDashboard(){stats();const rows=students.slice(0,5);$("recentStudents").innerHTML=rows.length?rows.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>—</td></tr>`).join(""):'<tr><td colspan="4" class="empty">No students registered yet.</td></tr>';}
+function friendlyAction(value){return String(value||"School activity").replace(/[._]/g," ").replace(/\\b\\w/g,m=>m.toUpperCase());}
+async function loadOverview(){
+ if(currentRole!=="administrator")return;
+ const d=await api("dashboard.overview");
+ $("activeStudents").textContent=d.students.active;$("inactiveStudents").textContent=d.students.inactive;
+ $("teacherCount").textContent=d.teachers.total;$("pendingAttendanceCount").textContent=d.attendanceAwaitingApproval;
+ $("recentActivity").innerHTML=d.activity.length?d.activity.map(a=>'<div class="activity-item"><div class="activity-icon">•</div><div><strong>'+esc(friendlyAction(a.action))+'</strong><small>'+esc(a.actorType||"School account")+' · '+esc(a.createdAt?new Date(a.createdAt).toLocaleString("en-NG"):"Time unavailable")+'</small></div></div>').join(""):'<p class="empty">No recorded school activity yet.</p>';
+ $("overviewNote").textContent=d.students.capped||d.teachers.capped?"Some dashboard counts reached the current display limit.":"Live counts are based on secure school records.";
+}
+async function loadSchoolSettings(){
+ const d=await api("school.preferences.get"),p=d.preferences||{};
+ $("settingSchoolName").value=d.schoolName;$("settingAdminName").value=d.adminName;$("settingAdminEmail").value=d.adminEmail;$("settingAdminId").value=d.administratorId;
+ $("preferenceSession").value=p.academicSession||"2026/2027";$("preferenceDateFormat").value=p.dateFormat||"DD/MM/YYYY";$("preferenceTimezone").value=p.timezone||"Africa/Lagos";
+}
+$("refreshOverview").addEventListener("click",()=>loadOverview().catch(e=>alert(e.message)));
+$("schoolPreferencesForm").addEventListener("submit",async e=>{e.preventDefault();const b=$("saveSchoolPreferences");b.disabled=true;$("preferencesStatus").textContent="Saving preferences securely…";try{await api("school.preferences.save",{academicSession:$("preferenceSession").value.trim(),dateFormat:$("preferenceDateFormat").value,timezone:$("preferenceTimezone").value});$("preferencesStatus").textContent="Preferences saved successfully.";}catch(err){$("preferencesStatus").textContent=err.message;}finally{b.disabled=false;}});
+$("sendAdminPasswordReset").addEventListener("click",async()=>{if(!currentUser||!currentUser.email)return;const out=$("accountSecurityStatus");out.textContent="Requesting a secure password reset email…";try{await sendPasswordResetEmail(auth,currentUser.email);out.textContent="Password reset email requested. Check the administrator email inbox.";}catch(err){out.textContent=err.message||"Password reset could not be requested.";}});
+
 function renderStudents(){const q=$("studentSearch").value.trim().toLowerCase(),rows=students.filter(s=>[s.studentId,s.name,s.className,s.status].join(" ").toLowerCase().includes(q));$("studentsTable").innerHTML=rows.length?rows.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>—</td><td>${esc(s.className)}</td><td>—</td><td><span class="pill ${["inactive","suspended"].includes(s.status)?"red":""}">${esc(s.status)}</span></td></tr>`).join(""):'<tr><td colspan="6" class="empty">No matching students.</td></tr>';}
 async function loadStudents(){students=await api("students.list",{limit:200});renderDashboard();renderStudents();if(currentRole==="teacher")renderAttendance();}
 $("studentSearch").addEventListener("input",renderStudents);$("attendanceClass").addEventListener("change",renderAttendance);
@@ -82,7 +100,7 @@ onAuthStateChanged(auth,async user=>{
       notice("Administrator verified. Loading your school's student records…");
     }
     await withTimeout(loadStudents(),20000,"Your account is valid, but loading student records timed out. Please refresh and try again.");
-    if(currentRole==="administrator"){await loadTeachers().catch(()=>{});await loadPendingAttendance().catch(e=>{$("pendingAttendanceTable").innerHTML="<tr><td colspan=\"5\" class=\"empty\">Could not load pending attendance: "+esc(e.message)+"</td></tr>";});notice("CONNECTED — Administrator verified. You can review and approve teacher-submitted attendance.");}
+    if(currentRole==="administrator"){await loadTeachers().catch(()=>{});await loadPendingAttendance().catch(e=>{$("pendingAttendanceTable").innerHTML="<tr><td colspan=\"5\" class=\"empty\">Could not load pending attendance: "+esc(e.message)+"</td></tr>";});await loadOverview().catch(e=>{$("overviewNote").textContent=e.message;});notice("CONNECTED — Administrator verified. You can review and approve teacher-submitted attendance.");}
     else {notice("CONNECTED — Teacher verified. Attendance is limited to your assigned classes.");showPage("attendance");}
   }catch(err){
     notice("Secure workspace error: "+(err&&err.message?err.message:"An unexpected verification error occurred."),true);
