@@ -308,7 +308,7 @@ async function reviewCorrection(actor, schoolId, body) {
     if (!correctionSnap.exists || correctionSnap.data().schoolId !== schoolId) fail(404, "Correction request not found.");
     const correction = correctionSnap.data();
     const correctionSession = await tx.get(actor.db.doc("attendanceSessions/" + correction.sessionId));
-    if (actor.role !== "teacher" || !correctionSession.exists || !actor.assignedClasses.includes(correctionSession.data().className)) fail(403, "You are not assigned to review this class correction.");
+    if ((actor.role !== "administrator" && !actor.platformAdmin) || !correctionSession.exists) fail(403, "Only the school administrator can review attendance corrections.");
     if (correction.status !== "pending") fail(409, "Correction request has already been reviewed.");
     if (decision === "approve") {
       const sessionRef = actor.db.doc("attendanceSessions/" + correction.sessionId);
