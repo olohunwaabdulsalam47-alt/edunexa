@@ -171,11 +171,11 @@ async function createTeacher(actor, schoolId, body, app) {
 }
 
 function normalizeKey(value) {
-  return cleanString(value, 120).toLocaleLowerCase("en").replace(/\\s+/g, " ");
+  return cleanString(value, 120).toLocaleLowerCase("en").replace(/\s+/g, " ");
 }
 function validateDate(value, label) {
   const v = cleanString(value, 10);
-  if (v && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(v) || Number.isNaN(Date.parse(v)))) fail(400, label + " must use YYYY-MM-DD.");
+  if (v && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)))) fail(400, label + " must use YYYY-MM-DD.");
   return v;
 }
 async function findStudentDuplicates(actor, schoolId, candidate, excludeId = "") {
@@ -250,7 +250,7 @@ async function transitionStudent(actor, schoolId, body) {
     updates.className = requireText(body.toClass, "Destination class", 80);
     if (body.academicSession) {
       const session = requireText(body.academicSession, "Academic session", 20);
-      if (!/^\\d{4}\\/\\d{4}$/.test(session)) fail(400, "Academic session must use YYYY/YYYY.");
+      if (!/^\d{4}\/\d{4}$/.test(session)) fail(400, "Academic session must use YYYY/YYYY.");
       updates.academicSession = session;
     }
   } else if (action === "transfer") {
@@ -353,7 +353,7 @@ async function createStudent(actor, schoolId, body, options = {}) {
   const admissionNumber = cleanString(body.admissionNumber, 50);
   const dateOfBirth = validateDate(body.dateOfBirth, "Date of birth");
   const academicSession = requireText(body.academicSession || body.session || "2026/2027", "Academic session", 20);
-  if (!/^\\d{4}\\/\\d{4}$/.test(academicSession)) fail(400, "Academic session must use YYYY/YYYY.");
+  if (!/^\d{4}\/\d{4}$/.test(academicSession)) fail(400, "Academic session must use YYYY/YYYY.");
   const guardian = {
     name:cleanString(body.guardianName,100), relationship:cleanString(body.guardianRelationship,40),
     phone:cleanString(body.guardianPhone,30), email:cleanString(body.guardianEmail,120),
@@ -393,7 +393,7 @@ async function updateStudent(actor, schoolId, body) {
   if(updates.name!==undefined&&!updates.name) fail(400,"Student name is required.");
   if(updates.className!==undefined&&!updates.className) fail(400,"Class is required.");
   if(updates.dateOfBirth!==undefined) updates.dateOfBirth=validateDate(updates.dateOfBirth,"Date of birth");
-  if(updates.academicSession!==undefined&&!/^\\d{4}\\/\\d{4}$/.test(updates.academicSession)) fail(400,"Academic session must use YYYY/YYYY.");
+  if(updates.academicSession!==undefined&&!/^\d{4}\/\d{4}$/.test(updates.academicSession)) fail(400,"Academic session must use YYYY/YYYY.");
   if(updates.admissionNumber!==undefined) updates.admissionNumberNormalized=normalizeKey(updates.admissionNumber);
   if(body.gender!==undefined) {
     const gender=cleanString(body.gender,24).toLowerCase();
