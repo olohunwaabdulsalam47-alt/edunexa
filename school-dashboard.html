@@ -366,7 +366,7 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
 <section class="pages" id="students">
   <div class="page-intro">
     <h1>All Students</h1>
-    <p>Search and review student records in this browser's demonstration workspace.</p>
+    <p>Search and review your school's secure student register.</p>
   </div>
   <div class="panel">
     <div class="toolbar">
@@ -415,9 +415,9 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
           <label for="gender">Gender (Optional)</label>
           <select id="gender" name="gender">
             <option value="">Select</option>
-            <option value="Female">Female</option>
-            <option value="Male">Male</option>
-            <option value="Prefer not to say">Prefer not to say</option>
+            <option value="female">Female</option>
+            <option value="male">Male</option>
+            <option value="prefer_not_to_say">Prefer not to say</option>
           </select>
         </div>
         <div class="field">
@@ -429,12 +429,12 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
         </div>
         <div class="field full">
           <label>Student ID Format</label>
-          <input type="text" value="EDU-YYYY-000001 (generated in this browser preview)" disabled>
-          <span class="help">The final platform-wide unique number will be assigned by the secure backend when the live database is connected.</span>
+          <input type="text" value="EDU-STU-XXXXXXXXXX (assigned by secure server)" disabled>
+          <span class="help">A unique Student ID is assigned by the EDUNEXA server when the student is registered.</span>
         </div>
       </div>
       <div class="form-actions">
-        <button class="btn" type="submit">Save Demonstration Record</button>
+        <button class="btn" type="submit">Register Student</button>
         <button class="btn light" type="reset">Clear Form</button>
       </div>
     </form>
@@ -477,7 +477,7 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
 </section>
 
 <!-- ATTENDANCE -->
-<section class="pages" id="attendance"><div class="page-intro"><h1>Attendance Management</h1><p>Record attendance, submit the session and approve the final record.</p></div><div class="panel"><div class="panel-heading"><h3>Record Attendance</h3><span class="pill">Secure server connection</span></div><form id="attendanceForm"><div class="form-grid"><div class="field"><label for="attendanceDate">Attendance Date</label><input id="attendanceDate" type="date" required></div><div class="field"><label for="attendanceClass">Class</label><input id="attendanceClass" maxlength="60" placeholder="e.g. JSS 1" required></div><div class="field full"><label for="attendanceSubject">Subject (Optional)</label><input id="attendanceSubject" maxlength="100" placeholder="e.g. Mathematics"></div></div><div id="attendanceStudentRows" class="attendance-students"></div><div class="form-actions"><button class="btn" type="submit">Save Attendance Draft</button><button class="btn light" id="submitAttendance" type="button" disabled>Submit Session</button><button class="btn gold" id="approveAttendance" type="button" disabled>Approve Session</button></div></form><p class="help" id="attendanceSessionStatus" aria-live="polite">Choose a date and class, then save the attendance draft.</p></div><div class="panel"><div class="panel-heading"><h3>Attendance Report</h3></div><form id="attendanceReportForm" class="form-grid"><div class="field"><label for="reportFrom">From</label><input id="reportFrom" type="date" required></div><div class="field"><label for="reportTo">To</label><input id="reportTo" type="date" required></div><div class="field full"><button class="btn" type="submit">Generate Approved Attendance Report</button></div></form><p class="help" id="attendanceReportOutput" aria-live="polite"></p></div></section>
+<section class="pages" id="attendance"><div class="page-intro"><h1>Attendance Management</h1><p>Record attendance, submit the session and approve the final record.</p></div><div class="panel"><div class="panel-heading"><h3>Record Attendance</h3><span class="pill">Secure server connection</span></div><form id="attendanceForm"><div class="form-grid"><div class="field"><label for="attendanceDate">Attendance Date</label><input id="attendanceDate" type="date" required></div><div class="field"><label for="attendanceClass">Class</label><select id="attendanceClass" required><option value="">Loading classes…</option></select></div><div class="field full"><label for="attendanceSubject">Subject (Optional)</label><input id="attendanceSubject" maxlength="100" placeholder="e.g. Mathematics"></div></div><div id="attendanceStudentRows" class="attendance-students"></div><div class="form-actions"><button class="btn" type="submit">Save Attendance Draft</button><button class="btn light" id="submitAttendance" type="button" disabled>Submit Session</button><button class="btn gold" id="approveAttendance" type="button" disabled>Approve Session</button></div></form><p class="help" id="attendanceSessionStatus" aria-live="polite">Choose a date and class, then save the attendance draft.</p></div><div class="panel"><div class="panel-heading"><h3>Attendance Report</h3></div><form id="attendanceReportForm" class="form-grid"><div class="field"><label for="reportFrom">From</label><input id="reportFrom" type="date" required></div><div class="field"><label for="reportTo">To</label><input id="reportTo" type="date" required></div><div class="field full"><button class="btn" type="submit">Generate Approved Attendance Report</button></div></form><p class="help" id="attendanceReportOutput" aria-live="polite"></p></div></section>
 
 <!-- CLASSES -->
 <section class="pages" id="classes">
