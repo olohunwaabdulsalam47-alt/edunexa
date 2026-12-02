@@ -397,7 +397,7 @@ async function getDashboardPreferences(actor, schoolId) {
 async function saveDashboardPreferences(actor, schoolId, body) {
   if (actor.role !== "administrator") fail(403, "Only the school administrator can change school preferences.");
   const academicSession = requireText(body.academicSession, "Academic session", 20);
-  if (!/^\\d{4}\\/\\d{4}$/.test(academicSession)) fail(400, "Academic session must use YYYY/YYYY format.");
+  if (!/^\d{4}\/\d{4}$/.test(academicSession)) fail(400, "Academic session must use YYYY/YYYY format.");
   const dateFormat = cleanString(body.dateFormat, 20);
   if (!["DD/MM/YYYY","MM/DD/YYYY","YYYY-MM-DD"].includes(dateFormat)) fail(400, "Choose a supported date format.");
   const timezone = cleanString(body.timezone, 64);
