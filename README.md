@@ -18,3 +18,15 @@ PWA installation depends on browser support, HTTPS, a valid manifest, and succes
 
 ## Existing application limitations
 This replacement package preserves the original HTML pages and their current implementation. It does not claim that unfinished placeholder modules, authentication flows, or Firebase features have become fully functional. Test each portal and Firebase permission before using real school or student data.
+
+
+## OMNIADMIN SuperAdmin access correction
+
+The hidden `OLOHUNWA` shortcut has been removed from the Staff Login page.
+The existing `super-admin.html` dashboard and its EDUNEXA Firebase
+authentication and administrator-role checks are preserved. This source
+correction does not yet complete the secure OMNIADMIN-to-EDUNEXA single-sign-on
+connector. Do not mark EDUNEXA as connected or enable remote management until
+the server-side connector has been installed, configured with server-only
+credentials, and verified. The SuperAdmin page remains protected by its own
+authentication.

@@ -559,23 +559,6 @@ loginForm.addEventListener("submit", event => {
   const enteredPhone = phone.value.trim();
   const enteredPassword = password.value;
 
-  /*
-    SUPER ADMIN PAGE SHORTCUT
-
-    This is only a navigation shortcut.
-    It is NOT authentication or security.
-    The separate Super Admin page must verify
-    the administrator through a secure backend.
-  */
-
-  if (
-    selectedRole === "staff" &&
-    enteredId.toUpperCase() === "OLOHUNWA"
-  ) {
-    window.location.href = "./super-admin.html";
-    return;
-  }
-
   /* NORMAL SCHOOL ACCOUNT VALIDATION */
 
   if (!enteredId || !enteredPhone || !enteredPassword) {
