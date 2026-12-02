@@ -238,7 +238,7 @@ async function transitionStudent(actor, schoolId, body) {
   if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can complete student lifecycle workflows.");
   const id = requireText(body.studentRecordId, "Student record ID", 128);
   const action = cleanString(body.transition, 24).toLowerCase();
-  if (!["promote","transfer","graduate","withdraw"].includes(action)) fail(400, "Unsupported student workflow.");
+  if (!["promote","transfer","transfer_out","graduate","withdraw"].includes(action)) fail(400, "Unsupported student workflow.");
   const ref = actor.db.doc("students/" + id);
   const snap = await ref.get();
   if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
@@ -259,6 +259,13 @@ async function transitionStudent(actor, schoolId, body) {
     if (campus) updates.campusId = campus;
     if (className) updates.className = className;
     updates.lastTransferAt = admin.firestore.FieldValue.serverTimestamp();
+  } else if (action === "transfer_out") {
+    const destinationSchool = requireText(body.destinationSchool, "Destination school", 160);
+    const transferDate = validateDate(body.transferDate, "Transfer date") || new Date().toISOString().slice(0,10);
+    updates.status = "withdrawn";
+    updates.transferOut = { destinationSchool, destinationAddress:cleanString(body.destinationAddress,300), transferDate };
+    updates.transferOutAt = admin.firestore.FieldValue.serverTimestamp();
+    updates.withdrawnAt = admin.firestore.FieldValue.serverTimestamp();
   } else if (action === "graduate") {
     updates.status = "completed";
     updates.graduatedAt = admin.firestore.FieldValue.serverTimestamp();
