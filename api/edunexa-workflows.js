@@ -57,12 +57,23 @@ async function authenticate(req, app) {
   const user = await app.auth().getUser(decoded.uid);
   if (user.disabled) fail(403, "This account is disabled.");
   const db = app.firestore();
+  if (decoded.edunexaRole === "teacher") {
+    const teacherSnap = await db.doc("teachers/" + decoded.uid).get();
+    const teacher = teacherSnap.exists ? teacherSnap.data() : null;
+    if (!teacher || teacher.active !== true || teacher.schoolId !== decoded.schoolId ||
+        !Array.isArray(teacher.assignedClasses) || !teacher.assignedClasses.length) {
+      fail(403, "This teacher account is inactive or has no assigned classes.");
+    }
+    return { uid: decoded.uid, email: user.email || "", teacherId: teacher.teacherId,
+      teacherName: teacher.name || "", role: "teacher", platformAdmin: false,
+      schoolId: teacher.schoolId, assignedClasses: teacher.assignedClasses, db };
+  }
 
   if (decoded.uid === PLATFORM_ADMIN_UID && String(decoded.email || "").toLowerCase() === PLATFORM_ADMIN_EMAIL) {
     const snap = await db.doc("admins/" + PLATFORM_ADMIN_UID).get();
     const record = snap.exists ? snap.data() : null;
     if (!record || record.role !== "super_admin" || record.active !== true) fail(403, "Platform administrator access is inactive.");
-    return { uid: decoded.uid, email: PLATFORM_ADMIN_EMAIL, platformAdmin: true, db };
+    return { uid: decoded.uid, email: PLATFORM_ADMIN_EMAIL, role: "platform_admin", platformAdmin: true, db };
   }
 
   const schoolSnap = await db.doc("schools/" + decoded.uid).get();
@@ -72,7 +83,7 @@ async function authenticate(req, app) {
       school.status !== "approved") {
     fail(403, "This account is not an active school administrator.");
   }
-  return { uid: decoded.uid, email: decoded.email, platformAdmin: false, schoolId: decoded.uid, db };
+  return { uid: decoded.uid, email: decoded.email, role: "administrator", platformAdmin: false, schoolId: decoded.uid, db };
 }
 async function resolveSchool(actor, requestedSchoolId) {
   const schoolId = actor.platformAdmin ? cleanString(requestedSchoolId, 128) : actor.schoolId;
@@ -86,7 +97,7 @@ async function audit(actor, schoolId, action, targetId, outcome = "success") {
   await actor.db.collection("platformActivity").add({
     actorUid: actor.uid,
     actorEmail: actor.email || "",
-    actorType: actor.platformAdmin ? "platform_super_admin" : "school_administrator",
+    actorType: actor.platformAdmin ? "platform_super_admin" : (actor.role || "school_administrator"),
     schoolId,
     action,
     targetId: targetId || "",
@@ -114,11 +125,44 @@ async function listStudents(actor, schoolId, body) {
       className: d.className || "", status: d.status || "active",
       gender: d.gender || "", campusId: d.campusId || ""
     };
-  });
+  }).filter(student => actor.role !== "teacher" || actor.assignedClasses.includes(student.className));
+}
+async function listTeachers(actor, schoolId) {
+  const snap = await actor.db.collection("teachers").where("schoolId", "==", schoolId).limit(300).get();
+  return snap.docs.map(d => { const t=d.data(); return { id:d.id, teacherId:t.teacherId||"", name:t.name||"",
+    assignedClasses:Array.isArray(t.assignedClasses)?t.assignedClasses:[], active:t.active===true }; });
+}
+async function createTeacher(actor, schoolId, body, app) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can create teacher accounts.");
+  const name = requireText(body.name, "Teacher name");
+  const password = requireText(body.temporaryPassword, "Temporary password", 128);
+  if (password.length < 10) fail(400, "Temporary password must contain at least 10 characters.");
+  const assignedClasses = [...new Set((Array.isArray(body.assignedClasses)?body.assignedClasses:[])
+    .map(v=>cleanString(v,80)).filter(Boolean))];
+  if (!assignedClasses.length || assignedClasses.length > 30) fail(400, "Assign at least one valid class.");
+  const teacherId = "TCH-" + crypto.randomBytes(4).toString("hex").toUpperCase();
+  const email = teacherId.toLowerCase() + "@teachers.edunexa.invalid";
+  let user;
+  try { user = await app.auth().createUser({ email, password, displayName:name, disabled:false }); }
+  catch (e) { fail(409, "Teacher account could not be created. Check the password and try again."); }
+  try {
+    await app.auth().setCustomUserClaims(user.uid, { edunexaRole:"teacher", schoolId, teacherId });
+    await actor.db.doc("teachers/" + user.uid).create({
+      schoolId, teacherId, name, assignedClasses, active:true, authUid:user.uid,
+      createdBy:actor.uid, createdAt:admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt:admin.firestore.FieldValue.serverTimestamp()
+    });
+  } catch(e) {
+    await app.auth().deleteUser(user.uid).catch(()=>{});
+    throw e;
+  }
+  await audit(actor, schoolId, "teacher.created", user.uid);
+  return { teacherId, name, assignedClasses, temporaryPasswordProvided:true };
 }
 async function createStudent(actor, schoolId, body) {
   const name = requireText(body.name, "Student name");
   const className = requireText(body.className, "Class");
+  if (actor.role !== "teacher" || !actor.assignedClasses.includes(className)) fail(403, "You are not authorized to mark attendance for this class.");
   const gender = cleanString(body.gender, 24);
   if (gender && !["male", "female", "other", "prefer_not_to_say"].includes(gender.toLowerCase())) fail(400, "Invalid gender value.");
   const studentId = makeStudentId();
@@ -213,6 +257,7 @@ async function transitionAttendance(actor, schoolId, body, targetState) {
     const snap = await tx.get(ref);
     if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Attendance session not found in this school.");
     const current = snap.data().state;
+    if (actor.role !== "teacher" || !actor.assignedClasses.includes(snap.data().className)) fail(403, "Only the assigned teacher can submit or approve this class attendance.");
     const expected = targetState === "submitted" ? "draft" : "submitted";
     if (current !== expected) fail(409, "Attendance session is not in the required state.");
     tx.update(ref, {
@@ -304,14 +349,18 @@ export default async function handler(req, res) {
     const app = getApp();
     const actor = await authenticate(req, app);
     const { schoolId } = await resolveSchool(actor, body.schoolId);
-    const attendanceWriteActions = new Set(["attendance.create", "attendance.submit", "attendance.approve", "attendance.correction.review"]);
-    if (attendanceWriteActions.has(action)) {
-      fail(403, "Attendance changes are restricted to authenticated, authorized teacher accounts. Teacher attendance access is being enabled.");
-    }
+    const attendanceWriteActions = new Set(["attendance.create", "attendance.submit", "attendance.approve", "attendance.correction.review", "attendance.correction.request"]);
+    if (attendanceWriteActions.has(action) && actor.role !== "teacher") fail(403, "Only an authorized teacher can record or change attendance.");
+    if (actor.role === "teacher" && ["students.create","students.update","students.status","teachers.create"].includes(action)) fail(403, "Teacher accounts cannot manage school records.");
     let result;
     switch (action) {
       case "students.list":
         result = await listStudents(actor, schoolId, body); break;
+      case "teachers.list":
+        if (actor.role === "teacher") fail(403, "Teachers cannot view staff administration.");
+        result = await listTeachers(actor, schoolId); break;
+      case "teachers.create":
+        result = await createTeacher(actor, schoolId, body, app); break;
       case "students.create":
         result = await createStudent(actor, schoolId, body); break;
       case "students.update":
