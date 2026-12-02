@@ -30,3 +30,8 @@ connector. Do not mark EDUNEXA as connected or enable remote management until
 the server-side connector has been installed, configured with server-only
 credentials, and verified. The SuperAdmin page remains protected by its own
 authentication.
+
+
+## OMNIADMIN SSO integration milestone 1
+
+Added `api/omniadmin/sso-exchange.js` and `omniadmin-sso.html` for a short-lived, single-use handoff from OMNIADMIN to the existing EDUNEXA SuperAdmin account. Configure `EDUNEXA_FIREBASE_SERVICE_ACCOUNT` and the shared `OMNIADMIN_EDUNEXA_SSO_SECRET` in Vercel. Review `firestore.rules.omniadmin` before publishing; do not overwrite live rules without checking the administrator document fields. Full setup and rollback instructions are in `OMNIADMIN-SSO-SETUP.md`. This is not yet an in-OMNIADMIN remote management API.

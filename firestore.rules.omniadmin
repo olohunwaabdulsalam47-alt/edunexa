@@ -1,0 +1,48 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSuperAdmin() {
+      return request.auth != null
+        && request.auth.uid == "Dh3c7nXrmlVrZ9livLIgHNIGHYq2"
+        && request.auth.token.email == "olohunwaabdulsalam47@gmail.com"
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == "super_admin"
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+    function isSchoolOwner(schoolId) {
+      return request.auth != null && request.auth.uid == schoolId;
+    }
+    match /admins/{adminId} {
+      allow read: if isSuperAdmin() && adminId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+    match /schools/{schoolId} {
+      allow create: if isSchoolOwner(schoolId)
+        && request.resource.data.keys().hasAll(["schoolName","schoolType","ownership","campusCount","campuses","ownerUid","adminEmail","adminName","adminPosition","adminPhone","administratorId","schoolCode","status","createdAt"])
+        && request.resource.data.keys().hasOnly(["schoolName","schoolType","ownership","yearEstablished","campusCount","website","description","campuses","ownerUid","adminEmail","adminName","adminPosition","adminPhone","adminRelationship","adminAlternativePhone","administratorId","schoolCode","status","createdAt"])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.adminEmail == request.auth.token.email
+        && request.resource.data.schoolCode == "EDU-" + request.auth.uid
+        && request.resource.data.status == "approved"
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.schoolName is string
+        && request.resource.data.schoolName.size() >= 2
+        && request.resource.data.schoolName.size() <= 150
+        && request.resource.data.campuses is list
+        && request.resource.data.campuses.size() >= 1
+        && request.resource.data.campuses.size() <= 10
+        && request.resource.data.campusCount == request.resource.data.campuses.size();
+      allow read: if isSuperAdmin() || isSchoolOwner(schoolId);
+      allow update, delete: if isSuperAdmin();
+    }
+    match /students/{studentId} { allow read, create, update, delete: if isSuperAdmin(); }
+    match /schoolStaff/{staffId} { allow read, create, update: if isSuperAdmin(); allow delete: if false; }
+    match /parents/{parentId} { allow read: if isSuperAdmin(); allow create, update, delete: if false; }
+    match /globalPlatform/{documentId} { allow read, create, update: if isSuperAdmin(); allow delete: if false; }
+    match /platformActivity/{activityId} { allow read, create: if isSuperAdmin(); allow update, delete: if false; }
+    match /globalAnnouncements/{announcementId} { allow read, create: if isSuperAdmin(); allow update, delete: if false; }
+    match /emergencyAlerts/{alertId} { allow read, create: if isSuperAdmin(); allow update, delete: if false; }
+    match /omniadminSsoTickets/{ticketId} { allow read, write: if false; }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Secure EDUNEXA access</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f5f9;color:#17243b;font:16px system-ui,sans-serif}.panel{max-width:440px;margin:20px;padding:28px;background:#fff;border:1px solid #dce3ed;border-radius:18px;box-shadow:0 12px 40px #14213b12}h1{font-size:22px}p{line-height:1.6;color:#526078}.status{font-weight:650}</style></head><body><main class="panel"><h1>EDUNEXA secure sign-in</h1><p id="status" class="status">Checking your one-time OMNIADMIN authorisation…</p><p id="detail">This page never asks for your EDUNEXA password.</p></main><script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js";
+import { getAuth, signInWithCustomToken, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
+const config={apiKey:"AIzaSyCBER_osAqxgSuIw4CWn_CIZBCC6XurXtg",authDomain:"edunexa-35d82.firebaseapp.com",projectId:"edunexa-35d82",storageBucket:"edunexa-35d82.firebasestorage.app",messagingSenderId:"213289462930",appId:"1:213289462930:web:767ecc3b3428bd8c958a4b",measurementId:"G-C0X6G5RZJW"};
+const status=document.getElementById("status"), detail=document.getElementById("detail");
+try{
+ const params=new URLSearchParams(location.hash.slice(1)); const ticket=params.get("ticket");
+ history.replaceState(null,"",location.pathname);
+ if(!ticket) throw new Error("No one-time sign-in ticket was provided. Return to OMNIADMIN and try again.");
+ const response=await fetch("/api/omniadmin/sso-exchange",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ticket})});
+ const data=await response.json(); if(!response.ok||!data.ok||!data.customToken) throw new Error(data.error||"The sign-in request was rejected.");
+ const app=initializeApp(config); const auth=getAuth(app); await setPersistence(auth,browserLocalPersistence); await signInWithCustomToken(auth,data.customToken);
+ if(auth.currentUser?.uid!=="Dh3c7nXrmlVrZ9livLIgHNIGHYq2") throw new Error("The signed-in account did not match the EDUNEXA SuperAdmin account.");
+ status.textContent="Authorisation successful. Opening the existing SuperAdmin dashboard…"; detail.textContent="Your existing EDUNEXA role and active-status checks remain in force.";
+ location.replace("/super-admin.html");
+}catch(error){status.textContent="Secure sign-in could not be completed.";detail.textContent=error.message||"Return to OMNIADMIN and request a new sign-in ticket.";}
+</script></body></html>
