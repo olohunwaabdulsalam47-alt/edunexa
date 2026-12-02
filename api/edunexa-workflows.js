@@ -14,8 +14,7 @@
  * Teacher-specific permissions remain disabled until the staff schema and
  * assignment model are verified. OMNIADMIN remains read-only.
  */
-import admin from "firebase-admin";\nimport { getStorage } from "firebase-admin/storage";
-import crypto from "node:crypto";
+import admin from "firebase-admin";\nimport crypto from "node:crypto";
 
 const PROJECT_ID = "edunexa-35d82";
 const PLATFORM_ADMIN_UID = "Dh3c7nXrmlVrZ9livLIgHNIGHYq2";
@@ -292,7 +291,7 @@ async function issueStudentUploadUrl(actor, schoolId, body, app) {
   const size = Number(body.size);
   if (!Number.isFinite(size) || size < 1 || size > maxBytes) fail(400, "File size exceeds the allowed limit.");
   const bucketName = cleanString(process.env.EDUNEXA_STORAGE_BUCKET, 180) || (PROJECT_ID + ".firebasestorage.app");
-  const bucket = getStorage(app).bucket(bucketName);
+  const bucket = admin.storage().bucket(bucketName);
   const fileId = crypto.randomUUID();
   const objectPath = "schools/" + schoolId + "/students/" + id + "/" + (isPhoto ? "photo/" : "documents/") + fileId + "-" + name;
   const file = bucket.file(objectPath);
