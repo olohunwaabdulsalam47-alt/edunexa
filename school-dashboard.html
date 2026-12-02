@@ -312,7 +312,16 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
 
 <div class="content">
 
-<div class="notice" id="connectionNotice">Checking your secure EDUNEXA school session…</div>
+<div class="notice" id="connectionNotice" role="status" aria-live="polite">Starting secure EDUNEXA school session check…</div>
+<script>
+window.__edunexaDashboardWatchdog = window.setTimeout(function () {
+  var box = document.getElementById("connectionNotice");
+  if (box && !window.__edunexaDashboardStarted) {
+    box.textContent = "The dashboard security script did not start. Please refresh this page. If this message remains, contact support.";
+    box.classList.add("error");
+  }
+}, 10000);
+</script>
 
 <!-- DASHBOARD -->
 <section class="pages active" id="dashboard">
@@ -345,9 +354,9 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
     </div>
     <div class="panel">
       <div class="panel-heading"><h3>Workspace Updates</h3></div>
-      <div class="activity-item"><div class="activity-icon">🔐</div><div><strong>Security protection</strong><small>Real student access is not enabled in this preview.</small></div></div>
-      <div class="activity-item"><div class="activity-icon">🆔</div><div><strong>Student identification</strong><small>EDUNEXA Student ID format: EDU-YYYY-000001.</small></div></div>
-      <div class="activity-item"><div class="activity-icon">📥</div><div><strong>Bulk registration</strong><small>CSV preview and duplicate review are available.</small></div></div>
+      <div class="activity-item"><div class="activity-icon">🔐</div><div><strong>Security protection</strong><small>Administrator access is checked securely before student records load.</small></div></div>
+      <div class="activity-item"><div class="activity-icon">🆔</div><div><strong>Student identification</strong><small>Student IDs are assigned by the secure EDUNEXA server.</small></div></div>
+      <div class="activity-item"><div class="activity-icon">📥</div><div><strong>Bulk registration</strong><small>Bulk registration is not enabled yet.</small></div></div>
     </div>
   </div>
 
@@ -356,7 +365,7 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
     <div class="table-wrap">
       <table>
         <thead><tr><th>Student ID</th><th>Full Name</th><th>Class</th><th>Academic Session</th></tr></thead>
-        <tbody id="recentStudents"><tr><td colspan="4" class="empty">No demonstration students registered yet.</td></tr></tbody>
+        <tbody id="recentStudents"><tr><td colspan="4" class="empty">Student records will appear here after secure loading.</td></tr></tbody>
       </table>
     </div>
   </div>
