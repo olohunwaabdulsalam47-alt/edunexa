@@ -12,13 +12,14 @@ function notice(m,error=false){const b=$("connectionNotice");b.textContent=m;b.c
 async function api(action,payload={}){if(!currentUser)throw new Error("Your session expired. Sign in again.");const token=await currentUser.getIdToken();const r=await fetch("/api/edunexa-workflows",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action,...payload})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||"The request failed.");return d.result;}
 function esc(v){return String(v??"").replace(/[&<>"\']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","\'":"&#39;"}[c]));}
 const titles={dashboard:"School Dashboard",students:"All Students",register:"Register Student",bulk:"Bulk Student Registration",attendance:"Attendance Management",classes:"Classes",teachers:"Teachers",settings:"School Settings"};
-function showPage(id){if(!$(id))return;document.querySelectorAll(".pages").forEach(p=>p.classList.toggle("active",p.id===id));document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===id));$("pageTitle").textContent=titles[id]||"EDUNEXA";$("sidebar").classList.remove("open");if(id==="students")renderStudents();if(id==="dashboard")renderDashboard();if(id==="attendance")renderAttendance();window.scrollTo({top:0,behavior:"smooth"});}
+let currentRole="administrator",teacherClasses=[];
+function showPage(id){if(currentRole==="teacher"&&!["dashboard","attendance"].includes(id))id="attendance";if(!$(id))return;document.querySelectorAll(".pages").forEach(p=>p.classList.toggle("active",p.id===id));document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===id));$("pageTitle").textContent=titles[id]||"EDUNEXA";$("sidebar").classList.remove("open");if(id==="students")renderStudents();if(id==="dashboard")renderDashboard();if(id==="attendance")renderAttendance();window.scrollTo({top:0,behavior:"smooth"});}
 document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.page)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();showPage(b.dataset.go);}));$("menuBtn").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
 $("todayDate").textContent=new Date().toLocaleDateString("en-NG",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 function stats(){$("totalStudents").textContent=students.length;$("totalIds").textContent=students.filter(s=>s.studentId).length;$("totalClasses").textContent=new Set(students.map(s=>s.className).filter(Boolean)).size;}
 function renderDashboard(){stats();const rows=students.slice(0,5);$("recentStudents").innerHTML=rows.length?rows.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>—</td></tr>`).join(""):'<tr><td colspan="4" class="empty">No students registered yet.</td></tr>';}
 function renderStudents(){const q=$("studentSearch").value.trim().toLowerCase(),rows=students.filter(s=>[s.studentId,s.name,s.className,s.status].join(" ").toLowerCase().includes(q));$("studentsTable").innerHTML=rows.length?rows.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>—</td><td>${esc(s.className)}</td><td>—</td><td><span class="pill ${["inactive","suspended"].includes(s.status)?"red":""}">${esc(s.status)}</span></td></tr>`).join(""):'<tr><td colspan="6" class="empty">No matching students.</td></tr>';}
-async function loadStudents(){students=await api("students.list",{limit:200});renderDashboard();renderStudents();}
+async function loadStudents(){students=await api("students.list",{limit:200});renderDashboard();renderStudents();if(currentRole==="teacher")renderAttendance();}
 $("studentSearch").addEventListener("input",renderStudents);$("attendanceClass").addEventListener("change",renderAttendance);
 $("studentForm").addEventListener("submit",async e=>{e.preventDefault();const form=e.currentTarget;const name=$("fullName").value.trim(),className=$("className").value.trim(),gender=$("gender").value;if(!name||!className)return alert("Enter the student name and class.");const b=e.currentTarget.querySelector('button[type="submit"]');b.disabled=true;try{const r=await api("students.create",{name,className,gender});alert("Student registered successfully. Student ID: "+r.studentId);form.reset();await loadStudents();showPage("students");}catch(err){alert(err.message);}finally{b.disabled=false;}});
 function renderAttendance(){const host=$("attendanceStudentRows"),select=$("attendanceClass"),active=students.filter(s=>s.status==="active"),classes=[...new Set(active.map(s=>s.className).filter(Boolean))].sort();const prior=select.value;select.innerHTML=classes.length?classes.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join(""):'<option value="">No active classes</option>';if(classes.includes(prior))select.value=prior;const selected=select.value,rows=active.filter(s=>s.className===selected);host.innerHTML=rows.length?rows.map(s=>`<div class="attendance-row"><label>${esc(s.name)}<small>${esc(s.studentId)} · ${esc(s.className)}</small></label><select data-attendance-student="${esc(s.id)}"><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="excused">Excused</option><option value="left_early">Left Early</option></select></div>`).join(""):'<p class="empty">Register active students in a class before recording attendance.</p>';}
@@ -27,21 +28,42 @@ $("submitAttendance").addEventListener("click",async()=>{if(!currentSessionId)re
 $("approveAttendance").addEventListener("click",async()=>{if(!currentSessionId||!confirm("Approve this attendance session?"))return;try{await api("attendance.approve",{sessionId:currentSessionId});$("attendanceSessionStatus").textContent="Attendance approved · "+currentSessionId;$("approveAttendance").disabled=true;}catch(e){alert(e.message);}});
 $("attendanceReportForm").addEventListener("submit",async e=>{e.preventDefault();try{const r=await api("attendance.report",{from:$("reportFrom").value,to:$("reportTo").value});$("attendanceReportOutput").textContent=`Approved sessions: ${r.sessions} · Present: ${r.totals.present} · Absent: ${r.totals.absent} · Late: ${r.totals.late} · Excused: ${r.totals.excused} · Left early: ${r.totals.left_early}`;}catch(err){$("attendanceReportOutput").textContent=err.message;}});
 $("logoutButton").addEventListener("click",async()=>{await signOut(auth);location.replace("./school-login.html");});
+async function loadTeachers(){const rows=await api("teachers.list");$("teachersTable").innerHTML=rows.length?rows.map(t=>`<tr><td>${esc(t.teacherId)}</td><td>${esc(t.name)}</td><td>${esc(t.assignedClasses.join(", "))}</td><td><span class="pill ${t.active?"":"red"}">${t.active?"Active":"Inactive"}</span></td></tr>`).join(""):'<tr><td colspan="4" class="empty">No teachers registered yet.</td></tr>';}
+$("teacherForm").addEventListener("submit",async e=>{e.preventDefault();const form=e.currentTarget,btn=form.querySelector('button[type="submit"]');const name=$("teacherName").value.trim(),assignedClasses=$("teacherClasses").value.split(",").map(x=>x.trim()).filter(Boolean),temporaryPassword=$("teacherTempPassword").value;if(!name||!assignedClasses.length||temporaryPassword.length<10)return alert("Enter the teacher name, at least one class and a password of at least 10 characters.");btn.disabled=true;try{const r=await api("teachers.create",{name,assignedClasses,temporaryPassword});alert("Teacher account created. Teacher ID: "+r.teacherId+"\\nAssigned classes: "+r.assignedClasses.join(", ")+"\\nGive the ID and temporary password to the teacher securely.");form.reset();await loadTeachers();}catch(err){alert(err.message);}finally{btn.disabled=false;}});
+$("refreshTeachers").addEventListener("click",()=>loadTeachers().catch(e=>alert(e.message)));
 onAuthStateChanged(auth,async user=>{
   if(!user){location.replace("./school-login.html");return;}
   currentUser=user;
-  notice("Checking your Firebase school administrator record…");
+  notice("Checking your secure EDUNEXA account…");
   try{
-    const s=await withTimeout(getDoc(doc(db,"schools",user.uid)),15000,"Firebase school-record check timed out. Check your connection and try signing in again.");
-    const school=s.exists()?s.data():null;
-    if(!school||school.ownerUid!==user.uid||school.status!=="approved"||String(school.adminEmail||"").toLowerCase()!==String(user.email||"").toLowerCase()){
-      await signOut(auth);location.replace("./school-login.html");return;
+    const token=await user.getIdTokenResult(true);
+    const isTeacher=token.claims.edunexaRole==="teacher";
+    currentRole=isTeacher?"teacher":"administrator";
+    if(isTeacher){
+      teacherClasses=Array.isArray(token.claims.assignedClasses)?token.claims.assignedClasses:[];
+      document.querySelector(".profile-info strong").textContent=token.claims.teacherName||user.displayName||"Teacher";
+      document.querySelector(".profile-info small").textContent=token.claims.teacherId||"Authorized Teacher";
+      document.querySelector(".avatar").textContent="T";
+      document.querySelectorAll(".nav-link").forEach(b=>{if(!["dashboard","attendance"].includes(b.dataset.page))b.hidden=true;});
+      document.querySelectorAll("[data-go]").forEach(b=>{if(!["attendance"].includes(b.dataset.go))b.hidden=true;});
+      if($("teacherCreatePanel"))$("teacherCreatePanel").hidden=true;
+      if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=false;
+      notice("Teacher account verified. Loading students in your assigned classes…");
+    }else{
+      const s=await withTimeout(getDoc(doc(db,"schools",user.uid)),15000,"Firebase school-record check timed out. Check your connection and try signing in again.");
+      const school=s.exists()?s.data():null;
+      if(!school||school.ownerUid!==user.uid||school.status!=="approved"||String(school.adminEmail||"").toLowerCase()!==String(user.email||"").toLowerCase()){
+        await signOut(auth);location.replace("./school-login.html");return;
+      }
+      document.querySelector(".profile-info strong").textContent=school.schoolName||school.adminName||"School Administrator";
+      document.querySelector(".profile-info small").textContent=school.administratorId||"Verified school administrator";
+      document.querySelector(".avatar").textContent="S";
+      if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=true;
+      notice("Administrator verified. Loading your school's student records…");
     }
-    document.querySelector(".profile-info strong").textContent=school.schoolName||school.adminName||"School Administrator";
-    document.querySelector(".profile-info small").textContent=school.administratorId||"Verified school administrator";
-    notice("Administrator verified. Loading your school's student records…");
-    await withTimeout(loadStudents(),20000,"Your administrator session is valid, but loading student records timed out. Please refresh and try again.");
-    notice("CONNECTED — Your administrator session is verified. Student and attendance changes use the secure EDUNEXA server.");
+    await withTimeout(loadStudents(),20000,"Your account is valid, but loading student records timed out. Please refresh and try again.");
+    if(currentRole==="administrator"){await loadTeachers().catch(()=>{});notice("CONNECTED — Your administrator session is verified. Administrators can manage records but cannot mark attendance.");}
+    else {notice("CONNECTED — Teacher verified. Attendance is limited to your assigned classes.");showPage("attendance");}
   }catch(err){
     notice("Secure workspace error: "+(err&&err.message?err.message:"An unexpected verification error occurred."),true);
   }
