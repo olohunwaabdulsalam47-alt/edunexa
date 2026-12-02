@@ -354,6 +354,66 @@ async function attendanceReport(actor, schoolId, body) {
   }
   return { from, to, sessions, totals, note: "Report includes approved attendance sessions only; maximum 500 sessions." };
 }
+
+async function dashboardOverview(actor, schoolId) {
+  if (actor.role !== "administrator") fail(403, "Only the school administrator can view this dashboard overview.");
+  const [studentSnap, teacherSnap, pendingSnap, activitySnap] = await Promise.all([
+    actor.db.collection("students").where("schoolId", "==", schoolId).limit(1000).get(),
+    actor.db.collection("teachers").where("schoolId", "==", schoolId).limit(500).get(),
+    actor.db.collection("attendanceSessions").where("schoolId", "==", schoolId).where("state", "==", "submitted").limit(200).get(),
+    actor.db.collection("platformActivity").where("schoolId", "==", schoolId).limit(50).get()
+  ]);
+  const students = studentSnap.docs.map(d => d.data());
+  const teachers = teacherSnap.docs.map(d => d.data());
+  const activities = activitySnap.docs.map(d => {
+    const a = d.data();
+    const stamp = a.createdAt && typeof a.createdAt.toDate === "function" ? a.createdAt.toDate().toISOString() : "";
+    return { action: a.action || "activity", actorType: a.actorType || "", outcome: a.outcome || "", createdAt: stamp };
+  }).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,12);
+  return {
+    students: { total: students.length, active: students.filter(s => (s.status || "active") === "active").length,
+      inactive: students.filter(s => s.status === "inactive").length,
+      other: students.filter(s => !["active","inactive"].includes(s.status || "active")).length,
+      capped: studentSnap.size === 1000 },
+    teachers: { total: teachers.length, active: teachers.filter(t => t.active === true).length,
+      inactive: teachers.filter(t => t.active !== true).length, capped: teacherSnap.size === 500 },
+    classes: new Set(students.map(s => cleanString(s.className,80)).filter(Boolean)).size,
+    attendanceAwaitingApproval: pendingSnap.size,
+    activity: activities
+  };
+}
+async function getDashboardPreferences(actor, schoolId) {
+  if (actor.role !== "administrator") fail(403, "Only the school administrator can view school preferences.");
+  const snap = await actor.db.doc("schools/" + schoolId).get();
+  const school = snap.data() || {};
+  return {
+    schoolName: school.schoolName || "",
+    adminName: school.adminName || "",
+    adminEmail: school.adminEmail || actor.email || "",
+    administratorId: school.administratorId || "",
+    preferences: school.dashboardPreferences || {}
+  };
+}
+async function saveDashboardPreferences(actor, schoolId, body) {
+  if (actor.role !== "administrator") fail(403, "Only the school administrator can change school preferences.");
+  const academicSession = requireText(body.academicSession, "Academic session", 20);
+  if (!/^\\d{4}\\/\\d{4}$/.test(academicSession)) fail(400, "Academic session must use YYYY/YYYY format.");
+  const dateFormat = cleanString(body.dateFormat, 20);
+  if (!["DD/MM/YYYY","MM/DD/YYYY","YYYY-MM-DD"].includes(dateFormat)) fail(400, "Choose a supported date format.");
+  const timezone = cleanString(body.timezone, 64);
+  if (!["Africa/Lagos","UTC","Africa/Accra"].includes(timezone)) fail(400, "Choose a supported time zone.");
+  const ref = actor.db.doc("schools/" + schoolId);
+  await ref.update({
+    "dashboardPreferences.academicSession": academicSession,
+    "dashboardPreferences.dateFormat": dateFormat,
+    "dashboardPreferences.timezone": timezone,
+    dashboardPreferencesUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    dashboardPreferencesUpdatedBy: actor.uid
+  });
+  await audit(actor, schoolId, "school.preferences_updated", schoolId);
+  return { academicSession, dateFormat, timezone, saved: true };
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   res.setHeader("Pragma", "no-cache");
@@ -373,6 +433,12 @@ export default async function handler(req, res) {
     if (actor.role === "teacher" && ["students.update","students.status","teachers.create"].includes(action)) fail(403, "Teachers may register students only in their assigned classes and cannot edit or manage existing records.");
     let result;
     switch (action) {
+      case "dashboard.overview":
+        result = await dashboardOverview(actor, schoolId); break;
+      case "school.preferences.get":
+        result = await getDashboardPreferences(actor, schoolId); break;
+      case "school.preferences.save":
+        result = await saveDashboardPreferences(actor, schoolId, body); break;
       case "students.list":
         result = await listStudents(actor, schoolId, body); break;
       case "teachers.list":
