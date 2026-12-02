@@ -89,10 +89,11 @@ export default async function handler(req, res) {
       });
     });
 
-    let query = db.collection("students").orderBy(admin.firestore.FieldPath.documentId()).limit(PAGE_SIZE);
+    let query = db.collection("students").orderBy(admin.firestore.FieldPath.documentId()).limit(PAGE_SIZE + 1);
     if (cursor) query = query.startAfter(cursor);
     const snapshot = await query.get();
-    const records = snapshot.docs.map(item => {
+    const pageDocs = snapshot.docs.slice(0, PAGE_SIZE);
+    const records = pageDocs.map(item => {
       const data = item.data() || {};
       const createdAt = data.createdAt && typeof data.createdAt.toDate === "function"
         ? data.createdAt.toDate().toISOString()
@@ -127,8 +128,8 @@ export default async function handler(req, res) {
       accessMode: "read-only",
       capability: "students:read",
       records,
-      hasMore: snapshot.size === PAGE_SIZE,
-      nextCursor: snapshot.size === PAGE_SIZE ? snapshot.docs[snapshot.docs.length - 1].id : null,
+      hasMore: snapshot.size > PAGE_SIZE,
+      nextCursor: snapshot.size > PAGE_SIZE ? pageDocs[pageDocs.length - 1].id : null,
       checkedAt: new Date().toISOString()
     });
   } catch (error) {
