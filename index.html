@@ -5,6 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#073d2b">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <meta name="description" content="EDUNEXA is a multi-school attendance management platform for educational institutions.">
 <link rel="manifest" href="./manifest.json">
 <title>EDUNEXA | Every School. Smarter Attendance.</title>
@@ -77,16 +78,7 @@ header{
 
 .logo{display:flex;align-items:center;gap:11px;flex-shrink:0}
 
-.logo-mark{
-  width:43px;height:43px;
-  background:var(--green);
-  border-radius:13px;
-  display:grid;place-items:center;
-  color:var(--gold);
-  font-family:'Manrope',sans-serif;
-  font-weight:800;font-size:19px;
-  border:2px solid var(--gold);
-}
+.logo-mark{width:43px;height:43px;display:block;object-fit:contain;flex-shrink:0}
 
 .logo-name{
   font-family:'Manrope',sans-serif;
@@ -524,7 +516,7 @@ footer a:hover{color:var(--gold)}
 <header>
   <div class="container navbar">
     <a href="#" class="logo">
-      <div class="logo-mark">E</div>
+      <img class="logo-mark" src="./edunexa-mark.svg" alt="EDUNEXA logo">
       <div class="logo-name">
         EDUNEXA
         <small>SMARTER ATTENDANCE</small>
