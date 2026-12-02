@@ -484,9 +484,9 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
     <div class="field" id="studentLifecyclePanel">
       <h3>Student Lifecycle</h3>
       <div class="form-grid">
-        <div class="field"><label for="lifecycleAction">Workflow</label><select id="lifecycleAction"><option value="promote">Promote to another class</option><option value="transfer">Transfer campus/class</option><option value="graduate">Graduate</option><option value="withdraw">Withdraw</option></select></div>
+        <div class="field"><label for="lifecycleAction">Workflow</label><select id="lifecycleAction"><option value="promote">Promote to another class</option><option value="transfer">Transfer within this school</option><option value="transfer_out">Transfer to another school</option><option value="graduate">Graduate</option><option value="withdraw">Withdraw</option></select></div>
         <div class="field"><label for="lifecycleToClass">Destination Class (promotion / transfer)</label><input id="lifecycleToClass" maxlength="80"></div>
-        <div class="field"><label for="lifecycleToCampus">Destination Campus ID (transfer)</label><input id="lifecycleToCampus" maxlength="128"></div>
+        <div class="field"><label for="lifecycleToCampus">Destination Campus ID (transfer)</label><input id="lifecycleToCampus" maxlength="128"></div><div class="field"><label for="lifecycleDestinationSchool">Destination School (external transfer)</label><input id="lifecycleDestinationSchool" maxlength="160"></div><div class="field"><label for="lifecycleTransferDate">Transfer Date</label><input id="lifecycleTransferDate" type="date"></div><div class="field full"><label for="lifecycleDestinationAddress">Destination School Address</label><input id="lifecycleDestinationAddress" maxlength="300"></div>
         <div class="field"><label for="lifecycleSession">New Academic Session (promotion)</label><input id="lifecycleSession" placeholder="2027/2028" pattern="[0-9]{4}/[0-9]{4}"></div>
         <div class="field full"><label for="lifecycleReason">Reason / Notes *</label><textarea id="lifecycleReason" required maxlength="500"></textarea></div>
       </div>
