@@ -334,34 +334,7 @@ footer{
 
     <div class="role-title">Select your account type</div>
 
-    <div class="role-options" role="group"
-         aria-label="Account type">
-
-      <button type="button"
-        class="role-option selected"
-        data-role="administrator"
-        aria-pressed="true">
-        <span class="role-icon">🛡️</span>
-        <strong>Administrator</strong>
-      </button>
-
-      <button type="button"
-        class="role-option"
-        data-role="teacher"
-        aria-pressed="false">
-        <span class="role-icon">🎓</span>
-        <strong>Teacher</strong>
-      </button>
-
-      <button type="button"
-        class="role-option"
-        data-role="staff"
-        aria-pressed="false">
-        <span class="role-icon">👥</span>
-        <strong>Staff</strong>
-      </button>
-    </div>
-
+    <div class="role-options" role="group" aria-label="Account type"><button type="button" class="role-option selected" disabled><span class="role-icon">🛡️</span><strong>Administrator</strong></button><button type="button" class="role-option" disabled><span class="role-icon">🎓</span><strong>Teacher</strong></button><button type="button" class="role-option" disabled><span class="role-icon">👥</span><strong>Staff</strong></button></div>
     <div id="roleDescription" class="role-description">
       Administrator access is for the authorised person managing
       the school's EDUNEXA account.
@@ -396,17 +369,8 @@ footer{
     <form id="schoolLoginForm" novalidate>
 
       <div class="form-group">
-        <label for="accountId" id="idLabel">Administrator ID</label>
-        <input type="text" id="accountId"
-          placeholder="Enter your Administrator ID"
-          autocomplete="username" maxlength="60" required>
-      </div>
-
-      <div class="form-group">
-        <label for="phone">Registered Phone Number</label>
-        <input type="tel" id="phone"
-          placeholder="Enter your registered phone number"
-          autocomplete="tel" maxlength="25" required>
+        <label for="accountId" id="idLabel">Administrator Email</label>
+        <input type="email" id="accountId" placeholder="Enter your registered administrator email" autocomplete="username" maxlength="160" required>
       </div>
 
       <div class="form-group">
@@ -429,14 +393,7 @@ footer{
       </button>
     </form>
 
-    <div class="security-notice">
-      <strong>New-device security:</strong>
-      When secure authentication is connected, a login from a new
-      device will require an OTP sent to the registered phone number.
-      Previously trusted devices will still require your password.
-      OTP verification and trusted-device recognition are not active yet.
-    </div>
-
+    <div class="security-notice">Sign in with the administrator email and password used when your school was registered. Teacher and staff sign-in will be enabled after their secure account and permissions workflows are completed.</div>
     <div class="register-link">
       Is your school new to EDUNEXA?<br>
       <a href="./school-registration.html">Register Your School</a>
@@ -449,168 +406,7 @@ footer{
   © <span id="year"></span> EDUNEXA. All Rights Reserved.
 </footer>
 
-<script>
-"use strict";
-
-/* EDUNEXA SCHOOL LOGIN */
-
-document.getElementById("year").textContent =
-  new Date().getFullYear();
-
-const loginForm = document.getElementById("schoolLoginForm");
-const accountId = document.getElementById("accountId");
-const phone = document.getElementById("phone");
-const password = document.getElementById("password");
-const togglePassword = document.getElementById("togglePassword");
-const statusMessage = document.getElementById("statusMessage");
-const idLabel = document.getElementById("idLabel");
-const roleDescription = document.getElementById("roleDescription");
-const staffPositions = document.getElementById("staffPositions");
-
-let selectedRole = "administrator";
-
-const roleSettings = {
-  administrator: {
-    label: "Administrator ID",
-    placeholder: "Enter your Administrator ID",
-    description:
-      "Administrator access is for the authorised person managing the school's EDUNEXA account."
-  },
-  teacher: {
-    label: "Teacher ID",
-    placeholder: "Enter your Teacher ID",
-    description:
-      "Teacher access is for authorised teachers. Your school Administrator must create and activate your account."
-  },
-  staff: {
-    label: "Staff ID",
-    placeholder: "Enter your Staff ID",
-    description:
-      "Staff access is for authorised non-teaching employees, including security officers, cleaners, drivers and other school staff."
-  }
-};
-
-/* ACCOUNT TYPE SELECTION */
-
-document.querySelectorAll(".role-option").forEach(button => {
-  button.addEventListener("click", () => {
-    selectedRole = button.dataset.role;
-
-    document.querySelectorAll(".role-option").forEach(option => {
-      const isSelected = option.dataset.role === selectedRole;
-
-      option.classList.toggle("selected", isSelected);
-      option.setAttribute("aria-pressed", String(isSelected));
-    });
-
-    const settings = roleSettings[selectedRole];
-
-    idLabel.textContent = settings.label;
-    accountId.placeholder = settings.placeholder;
-    roleDescription.textContent = settings.description;
-
-    staffPositions.classList.toggle(
-      "visible",
-      selectedRole === "staff"
-    );
-
-    clearStatus();
-    accountId.value = "";
-  });
-});
-
-/* SHOW AND HIDE PASSWORD */
-
-togglePassword.addEventListener("click", () => {
-  const showing = password.type === "password";
-
-  password.type = showing ? "text" : "password";
-  togglePassword.textContent = showing ? "HIDE" : "SHOW";
-  togglePassword.setAttribute(
-    "aria-label",
-    showing ? "Hide password" : "Show password"
-  );
-});
-
-/* STATUS MESSAGE */
-
-function showStatus(message, type = "info") {
-  statusMessage.textContent = message;
-  statusMessage.className = "status-message " + type;
-
-  statusMessage.scrollIntoView({
-    behavior: "smooth",
-    block: "nearest"
-  });
-}
-
-function clearStatus() {
-  statusMessage.textContent = "";
-  statusMessage.className = "status-message";
-}
-
-/* LOGIN */
-
-loginForm.addEventListener("submit", event => {
-  event.preventDefault();
-  clearStatus();
-
-  const enteredId = accountId.value.trim();
-  const enteredPhone = phone.value.trim();
-  const enteredPassword = password.value;
-
-  /* NORMAL SCHOOL ACCOUNT VALIDATION */
-
-  if (!enteredId || !enteredPhone || !enteredPassword) {
-    showStatus(
-      "Please enter your ID, registered phone number and password.",
-      "error"
-    );
-    return;
-  }
-
-  if (enteredPhone.replace(/[^0-9]/g, "").length < 7) {
-    showStatus(
-      "Please enter a valid registered phone number.",
-      "error"
-    );
-    return;
-  }
-
-  /*
-    Real school authentication is not connected yet.
-    Do not enter a real password on this demonstration page.
-  */
-
-  showStatus(
-    "The EDUNEXA " +
-    selectedRole +
-    " login interface is ready, but secure authentication is not connected yet. " +
-    "No login details were sent or saved. Do not use a real password here.",
-    "info"
-  );
-});
-
-/* FORGOT PASSWORD */
-
-document.getElementById("forgotPassword").addEventListener(
-  "click",
-  event => {
-    event.preventDefault();
-
-    showStatus(
-      "Password recovery will use OTP sent to the registered phone number after the secure EDUNEXA authentication backend is connected. Password recovery is not active yet.",
-      "info"
-    );
-  }
-);
-
-/* CLEAR STATUS WHEN DETAILS CHANGE */
-
-[accountId, phone, password].forEach(field => {
-  field.addEventListener("input", clearStatus);
-});
-</script>
+<script type="module" src="./school-auth.js"></script>
 <script src="./app-install.js" defer></script>
 </body>
 </html>
