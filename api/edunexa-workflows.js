@@ -1,0 +1,341 @@
+/**
+ * EDUNEXA secure school workflow API.
+ *
+ * POST /api/edunexa-workflows
+ * Authorization: Bearer <Firebase ID token>
+ * JSON actions:
+ *   students.list | students.create | students.update | students.status
+ *   attendance.create | attendance.submit | attendance.approve
+ *   attendance.correction.request | attendance.correction.review
+ *   attendance.report
+ *
+ * This API is additive. It does not modify Firestore Rules or migrate existing
+ * documents. School administrators can access only the school they own.
+ * Teacher-specific permissions remain disabled until the staff schema and
+ * assignment model are verified. OMNIADMIN remains read-only.
+ */
+import admin from "firebase-admin";
+import crypto from "node:crypto";
+
+const PROJECT_ID = "edunexa-35d82";
+const PLATFORM_ADMIN_UID = "Dh3c7nXrmlVrZ9livLIgHNIGHYq2";
+const PLATFORM_ADMIN_EMAIL = "olohunwaabdulsalam47@gmail.com";
+const STUDENT_STATUSES = new Set(["active", "inactive", "suspended", "completed", "withdrawn"]);
+const ATTENDANCE_STATUSES = new Set(["present", "absent", "late", "excused", "left_early"]);
+
+function getApp() {
+  if (admin.apps.length) return admin.app();
+  const raw = process.env.EDUNEXA_FIREBASE_SERVICE_ACCOUNT;
+  if (!raw) throw new Error("EDUNEXA_FIREBASE_SERVICE_ACCOUNT is not configured.");
+  const credentials = JSON.parse(raw);
+  if (credentials.project_id !== PROJECT_ID) throw new Error("Firebase project mismatch.");
+  return admin.initializeApp({
+    credential: admin.credential.cert(credentials),
+    projectId: PROJECT_ID
+  });
+}
+
+function cleanString(value, max = 160) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+function fail(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  throw error;
+}
+function parseBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string" && req.body.length <= 50000) {
+    try { return JSON.parse(req.body); } catch { fail(400, "Invalid JSON body."); }
+  }
+  fail(400, "A valid JSON request body is required.");
+}
+async function authenticate(req, app) {
+  const header = String(req.headers.authorization || "");
+  if (!header.startsWith("Bearer ")) fail(401, "Sign in is required.");
+  const decoded = await app.auth().verifyIdToken(header.slice(7), true);
+  const user = await app.auth().getUser(decoded.uid);
+  if (user.disabled) fail(403, "This account is disabled.");
+  const db = app.firestore();
+
+  if (decoded.uid === PLATFORM_ADMIN_UID && String(decoded.email || "").toLowerCase() === PLATFORM_ADMIN_EMAIL) {
+    const snap = await db.doc("admins/" + PLATFORM_ADMIN_UID).get();
+    const record = snap.exists ? snap.data() : null;
+    if (!record || record.role !== "super_admin" || record.active !== true) fail(403, "Platform administrator access is inactive.");
+    return { uid: decoded.uid, email: PLATFORM_ADMIN_EMAIL, platformAdmin: true, db };
+  }
+
+  const schoolSnap = await db.doc("schools/" + decoded.uid).get();
+  const school = schoolSnap.exists ? schoolSnap.data() : null;
+  if (!school || school.ownerUid !== decoded.uid ||
+      String(school.adminEmail || "").toLowerCase() !== String(decoded.email || "").toLowerCase() ||
+      school.status !== "approved") {
+    fail(403, "This account is not an active school administrator.");
+  }
+  return { uid: decoded.uid, email: decoded.email, platformAdmin: false, schoolId: decoded.uid, db };
+}
+async function resolveSchool(actor, requestedSchoolId) {
+  const schoolId = actor.platformAdmin ? cleanString(requestedSchoolId, 128) : actor.schoolId;
+  if (!schoolId) fail(400, "A school ID is required.");
+  const snap = await actor.db.doc("schools/" + schoolId).get();
+  if (!snap.exists) fail(404, "School record not found.");
+  if (!actor.platformAdmin && schoolId !== actor.schoolId) fail(403, "Cross-school access is not allowed.");
+  return { schoolId, school: snap.data() };
+}
+async function audit(actor, schoolId, action, targetId, outcome = "success") {
+  await actor.db.collection("platformActivity").add({
+    actorUid: actor.uid,
+    actorEmail: actor.email || "",
+    actorType: actor.platformAdmin ? "platform_super_admin" : "school_administrator",
+    schoolId,
+    action,
+    targetId: targetId || "",
+    outcome,
+    source: "edunexa-workflows-api",
+    createdAt: admin.firestore.FieldValue.serverTimestamp()
+  });
+}
+function makeStudentId() {
+  return "EDU-STU-" + crypto.randomBytes(5).toString("hex").toUpperCase();
+}
+function requireText(value, label, max = 120) {
+  const result = cleanString(value, max);
+  if (!result) fail(400, label + " is required.");
+  return result;
+}
+async function listStudents(actor, schoolId, body) {
+  const limit = Math.min(Math.max(Number(body.limit) || 100, 1), 200);
+  const snap = await actor.db.collection("students")
+    .where("schoolId", "==", schoolId).limit(limit).get();
+  return snap.docs.map(doc => {
+    const d = doc.data();
+    return {
+      id: doc.id, studentId: d.studentId || "", name: d.name || "",
+      className: d.className || "", status: d.status || "active",
+      gender: d.gender || "", campusId: d.campusId || ""
+    };
+  });
+}
+async function createStudent(actor, schoolId, body) {
+  const name = requireText(body.name, "Student name");
+  const className = requireText(body.className, "Class");
+  const gender = cleanString(body.gender, 24);
+  if (gender && !["male", "female", "other", "prefer_not_to_say"].includes(gender.toLowerCase())) fail(400, "Invalid gender value.");
+  const studentId = makeStudentId();
+  const ref = actor.db.collection("students").doc();
+  const data = {
+    schoolId, schoolCode: "EDU-" + schoolId, studentId, name, className,
+    gender: gender.toLowerCase(), status: "active",
+    createdBy: actor.uid, createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    recordSource: "edunexa-secure-api"
+  };
+  await ref.create(data);
+  await audit(actor, schoolId, "student.created", ref.id);
+  return { id: ref.id, studentId };
+}
+async function updateStudent(actor, schoolId, body) {
+  const id = requireText(body.studentRecordId, "Student record ID", 128);
+  const ref = actor.db.doc("students/" + id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
+  const updates = {};
+  if (body.name !== undefined) updates.name = requireText(body.name, "Student name");
+  if (body.className !== undefined) updates.className = requireText(body.className, "Class");
+  if (body.gender !== undefined) {
+    const gender = cleanString(body.gender, 24).toLowerCase();
+    if (gender && !["male", "female", "other", "prefer_not_to_say"].includes(gender)) fail(400, "Invalid gender value.");
+    updates.gender = gender;
+  }
+  if (!Object.keys(updates).length) fail(400, "No supported student fields were supplied.");
+  updates.updatedAt = admin.firestore.FieldValue.serverTimestamp();
+  updates.updatedBy = actor.uid;
+  await ref.update(updates);
+  await audit(actor, schoolId, "student.updated", id);
+  return { id, updated: Object.keys(updates).filter(k => !k.endsWith("At") && !k.endsWith("By")) };
+}
+async function changeStudentStatus(actor, schoolId, body) {
+  const id = requireText(body.studentRecordId, "Student record ID", 128);
+  const status = cleanString(body.status, 24).toLowerCase();
+  if (!STUDENT_STATUSES.has(status)) fail(400, "Unsupported student status.");
+  const ref = actor.db.doc("students/" + id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
+  await ref.update({ status, updatedAt: admin.firestore.FieldValue.serverTimestamp(), updatedBy: actor.uid });
+  await audit(actor, schoolId, "student.status_changed", id);
+  return { id, status };
+}
+async function createAttendance(actor, schoolId, body) {
+  const date = requireText(body.date, "Attendance date", 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, "Attendance date must use YYYY-MM-DD.");
+  const className = requireText(body.className, "Class");
+  if (!Array.isArray(body.entries) || body.entries.length < 1 || body.entries.length > 300) fail(400, "Attendance must contain between 1 and 300 student entries.");
+  const seen = new Set();
+  const entries = body.entries.map(entry => {
+    const studentRecordId = requireText(entry?.studentRecordId, "Student record ID", 128);
+    if (seen.has(studentRecordId)) fail(400, "Duplicate student in attendance list.");
+    seen.add(studentRecordId);
+    const status = cleanString(entry?.status, 24).toLowerCase();
+    if (!ATTENDANCE_STATUSES.has(status)) fail(400, "Invalid attendance status.");
+    return { studentRecordId, status, note: cleanString(entry?.note, 240) };
+  });
+  const refs = entries.map(e => actor.db.doc("students/" + e.studentRecordId));
+  const docs = await actor.db.getAll(...refs);
+  for (const doc of docs) {
+    if (!doc.exists || doc.data().schoolId !== schoolId || doc.data().status !== "active") {
+      fail(400, "Every attendance student must be an active student in this school.");
+    }
+  }
+  const sessionRef = actor.db.collection("attendanceSessions").doc();
+  const operationId = cleanString(body.operationId, 100);
+  if (operationId && !/^[A-Za-z0-9_-]{8,100}$/.test(operationId)) fail(400, "Invalid operation ID.");
+  const operationRef = operationId ? actor.db.doc("attendanceOperationIds/" + crypto.createHash("sha256").update(schoolId + ":" + operationId).digest("hex")) : null;
+  await actor.db.runTransaction(async tx => {
+    if (operationRef) {
+      const prior = await tx.get(operationRef);
+      if (prior.exists) fail(409, "This attendance operation has already been recorded.");
+      tx.create(operationRef, { schoolId, sessionId: sessionRef.id, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    }
+    tx.create(sessionRef, {
+      schoolId, date, className, subject: cleanString(body.subject, 100),
+      entries, state: "draft", createdBy: actor.uid,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+  });
+  await audit(actor, schoolId, "attendance.session_created", sessionRef.id);
+  return { sessionId: sessionRef.id, state: "draft", entryCount: entries.length };
+}
+async function transitionAttendance(actor, schoolId, body, targetState) {
+  const id = requireText(body.sessionId, "Attendance session ID", 128);
+  const ref = actor.db.doc("attendanceSessions/" + id);
+  await actor.db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Attendance session not found in this school.");
+    const current = snap.data().state;
+    const expected = targetState === "submitted" ? "draft" : "submitted";
+    if (current !== expected) fail(409, "Attendance session is not in the required state.");
+    tx.update(ref, {
+      state: targetState,
+      [targetState === "submitted" ? "submittedBy" : "approvedBy"]: actor.uid,
+      [targetState === "submitted" ? "submittedAt" : "approvedAt"]: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+  });
+  await audit(actor, schoolId, "attendance." + targetState, id);
+  return { sessionId: id, state: targetState };
+}
+async function requestCorrection(actor, schoolId, body) {
+  const sessionId = requireText(body.sessionId, "Attendance session ID", 128);
+  const studentRecordId = requireText(body.studentRecordId, "Student record ID", 128);
+  const requestedStatus = cleanString(body.requestedStatus, 24).toLowerCase();
+  const reason = requireText(body.reason, "Correction reason", 500);
+  if (!ATTENDANCE_STATUSES.has(requestedStatus)) fail(400, "Invalid requested attendance status.");
+  const sessionRef = actor.db.doc("attendanceSessions/" + sessionId);
+  const session = await sessionRef.get();
+  if (!session.exists || session.data().schoolId !== schoolId || session.data().state !== "approved") fail(404, "Approved attendance session not found.");
+  if (!session.data().entries.some(e => e.studentRecordId === studentRecordId)) fail(404, "Student is not part of this attendance session.");
+  const ref = actor.db.collection("attendanceCorrections").doc();
+  await ref.create({
+    schoolId, sessionId, studentRecordId, requestedStatus, reason,
+    status: "pending", requestedBy: actor.uid,
+    requestedAt: admin.firestore.FieldValue.serverTimestamp()
+  });
+  await audit(actor, schoolId, "attendance.correction_requested", ref.id);
+  return { correctionId: ref.id, status: "pending" };
+}
+async function reviewCorrection(actor, schoolId, body) {
+  const correctionId = requireText(body.correctionId, "Correction ID", 128);
+  const decision = cleanString(body.decision, 16).toLowerCase();
+  if (!["approve", "reject"].includes(decision)) fail(400, "Decision must be approve or reject.");
+  const correctionRef = actor.db.doc("attendanceCorrections/" + correctionId);
+  await actor.db.runTransaction(async tx => {
+    const correctionSnap = await tx.get(correctionRef);
+    if (!correctionSnap.exists || correctionSnap.data().schoolId !== schoolId) fail(404, "Correction request not found.");
+    const correction = correctionSnap.data();
+    if (correction.status !== "pending") fail(409, "Correction request has already been reviewed.");
+    if (decision === "approve") {
+      const sessionRef = actor.db.doc("attendanceSessions/" + correction.sessionId);
+      const sessionSnap = await tx.get(sessionRef);
+      if (!sessionSnap.exists || sessionSnap.data().schoolId !== schoolId || sessionSnap.data().state !== "approved") fail(409, "The approved attendance session is no longer available.");
+      const entries = sessionSnap.data().entries || [];
+      const index = entries.findIndex(e => e.studentRecordId === correction.studentRecordId);
+      if (index < 0) fail(404, "Student entry not found.");
+      const beforeStatus = entries[index].status;
+      entries[index] = { ...entries[index], status: correction.requestedStatus, correctedAt: new Date().toISOString() };
+      tx.update(sessionRef, { entries, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+      tx.update(correctionRef, {
+        status: "approved", reviewedBy: actor.uid,
+        reviewedAt: admin.firestore.FieldValue.serverTimestamp(), previousStatus: beforeStatus
+      });
+    } else {
+      tx.update(correctionRef, { status: "rejected", reviewedBy: actor.uid, reviewedAt: admin.firestore.FieldValue.serverTimestamp() });
+    }
+  });
+  await audit(actor, schoolId, "attendance.correction_" + (decision === "approve" ? "approved" : "rejected"), correctionId);
+  return { correctionId, status: decision === "approve" ? "approved" : "rejected" };
+}
+async function attendanceReport(actor, schoolId, body) {
+  const from = requireText(body.from, "Start date", 10);
+  const to = requireText(body.to, "End date", 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) fail(400, "Provide a valid date range.");
+  const snap = await actor.db.collection("attendanceSessions")
+    .where("schoolId", "==", schoolId).where("state", "==", "approved")
+    .where("date", ">=", from).where("date", "<=", to).limit(500).get();
+  const totals = { present: 0, absent: 0, late: 0, excused: 0, left_early: 0 };
+  let sessions = 0;
+  for (const doc of snap.docs) {
+    sessions++;
+    for (const entry of doc.data().entries || []) if (Object.hasOwn(totals, entry.status)) totals[entry.status]++;
+  }
+  return { from, to, sessions, totals, note: "Report includes approved attendance sessions only; maximum 500 sessions." };
+}
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return res.status(405).json({ ok: false, error: "Method not allowed." });
+  }
+  try {
+    const body = parseBody(req);
+    const action = cleanString(body.action, 64);
+    const app = getApp();
+    const actor = await authenticate(req, app);
+    const { schoolId } = await resolveSchool(actor, body.schoolId);
+    let result;
+    switch (action) {
+      case "students.list":
+        result = await listStudents(actor, schoolId, body); break;
+      case "students.create":
+        result = await createStudent(actor, schoolId, body); break;
+      case "students.update":
+        result = await updateStudent(actor, schoolId, body); break;
+      case "students.status":
+        result = await changeStudentStatus(actor, schoolId, body); break;
+      case "attendance.create":
+        result = await createAttendance(actor, schoolId, body); break;
+      case "attendance.submit":
+        result = await transitionAttendance(actor, schoolId, body, "submitted"); break;
+      case "attendance.approve":
+        result = await transitionAttendance(actor, schoolId, body, "approved"); break;
+      case "attendance.correction.request":
+        result = await requestCorrection(actor, schoolId, body); break;
+      case "attendance.correction.review":
+        result = await reviewCorrection(actor, schoolId, body); break;
+      case "attendance.report":
+        result = await attendanceReport(actor, schoolId, body); break;
+      default:
+        fail(400, "Unsupported workflow action.");
+    }
+    return res.status(200).json({ ok: true, action, schoolId, result });
+  } catch (error) {
+    const status = Number.isInteger(error.status) ? error.status : 401;
+    if (status >= 500) console.error("EDUNEXA workflow API error:", error.message);
+    return res.status(status).json({
+      ok: false,
+      error: status >= 500 ? "The workflow could not be completed." : error.message
+    });
+  }
+}
