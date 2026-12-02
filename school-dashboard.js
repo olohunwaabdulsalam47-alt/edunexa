@@ -17,7 +17,8 @@ function showPage(id){if(currentRole==="teacher"&&!["dashboard","attendance","re
 document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.page)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();showPage(b.dataset.go);}));$("menuBtn").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
 $("todayDate").textContent=new Date().toLocaleDateString("en-NG",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 function stats(){$("totalStudents").textContent=students.length;$("totalIds").textContent=students.filter(s=>s.studentId).length;$("totalClasses").textContent=new Set(students.map(s=>s.className).filter(Boolean)).size;}
-function renderDashboard(){stats();const rows=students.slice(0,5);$("recentStudents").innerHTML=rows.length?rows.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${esc(s.academicSession||"—")}</td></tr>`).join(""):'<tr><td colspan="4" class="empty">No students registered yet.</td></tr>';}\nfunction friendlyAction(value){return String(value||"School activity").replace(/[._]/g," ").replace(/\b\w/g,m=>m.toUpperCase());}
+function renderDashboard(){stats();const rows=students.slice(0,5);$("recentStudents").innerHTML=rows.length?rows.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${esc(s.academicSession||"—")}</td></tr>`).join(""):'<tr><td colspan="4" class="empty">No students registered yet.</td></tr>';}
+function friendlyAction(value){return String(value||"School activity").replace(/[._]/g," ").replace(/\b\w/g,m=>m.toUpperCase());}
 let overviewRequest=null;
 function loadOverview(){
  if(currentRole!=="administrator")return Promise.resolve();
@@ -132,7 +133,8 @@ onAuthStateChanged(auth,async user=>{
       }
       document.querySelector(".profile-info strong").textContent=school.schoolName||school.adminName||"School Administrator";
       document.querySelector(".profile-info small").textContent=school.administratorId||"Verified school administrator";
-      document.querySelector(".avatar").textContent="S";\n      if(school.dashboardPreferences?.academicSession&&$("academicSession"))$("academicSession").value=school.dashboardPreferences.academicSession;
+      document.querySelector(".avatar").textContent="S";
+      if(school.dashboardPreferences?.academicSession&&$("academicSession"))$("academicSession").value=school.dashboardPreferences.academicSession;
       if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=true;
       if($("attendanceApprovalPanel"))$("attendanceApprovalPanel").hidden=false;
       notice("Administrator verified. Loading your school's student records…");
