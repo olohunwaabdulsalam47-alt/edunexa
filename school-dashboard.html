@@ -340,6 +340,13 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
     <div class="stat-card"><div class="stat-icon">📋</div><h3>—</h3><p>Attendance Connection</p></div>
   </div>
 
+  <div class="stats" style="margin-top:-5px">
+    <div class="stat-card"><div class="stat-icon">🟢</div><h3 id="activeStudents">—</h3><p>Active Students</p></div>
+    <div class="stat-card"><div class="stat-icon">👨‍🏫</div><h3 id="teacherCount">—</h3><p>Registered Teachers</p></div>
+    <div class="stat-card"><div class="stat-icon">⏳</div><h3 id="pendingAttendanceCount">—</h3><p>Attendance Awaiting Approval</p></div>
+    <div class="stat-card"><div class="stat-icon">⚪</div><h3 id="inactiveStudents">—</h3><p>Inactive Students</p></div>
+  </div>
+
   <div class="section-grid">
     <div class="panel">
       <div class="panel-heading"><h3>Quick Actions</h3></div>
@@ -353,10 +360,9 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
       </div>
     </div>
     <div class="panel">
-      <div class="panel-heading"><h3>Workspace Updates</h3></div>
-      <div class="activity-item"><div class="activity-icon">🔐</div><div><strong>Security protection</strong><small>Administrator access is checked securely before student records load.</small></div></div>
-      <div class="activity-item"><div class="activity-icon">🆔</div><div><strong>Student identification</strong><small>Student IDs are assigned by the secure EDUNEXA server.</small></div></div>
-      <div class="activity-item"><div class="activity-icon">📥</div><div><strong>Bulk registration</strong><small>Bulk registration is not enabled yet.</small></div></div>
+      <div class="panel-heading"><h3>Recent School Activity</h3><button class="btn light small" id="refreshOverview" type="button">Refresh</button></div>
+      <div id="recentActivity"><p class="empty">Loading secure school activity…</p></div>
+      <p class="help" id="overviewNote">Activity shown here is recorded by EDUNEXA secure workflows.</p>
     </div>
   </div>
 
@@ -514,10 +520,43 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 
 <!-- SETTINGS -->
 <section class="pages" id="settings">
-  <div class="page-intro"><h1>School Settings</h1><p>School identity and academic settings.</p></div>
+  <div class="page-intro"><h1>School Settings & Administrator Account</h1><p>Manage workspace preferences and review the access attached to your administrator account.</p></div>
   <div class="panel">
-    <h3 style="color:var(--green);margin-bottom:10px">School Configuration</h3>
-    <p class="muted">Your school administrator identity and access permissions are verified securely. Contact EDUNEXA support if your school details need to be changed.</p>
+    <div class="panel-heading"><h3>Verified School Identity</h3><span class="pill">Server verified</span></div>
+    <div class="form-grid">
+      <div class="field"><label>School Name</label><input id="settingSchoolName" readonly></div>
+      <div class="field"><label>Administrator Name</label><input id="settingAdminName" readonly></div>
+      <div class="field"><label>Administrator Email</label><input id="settingAdminEmail" readonly></div>
+      <div class="field"><label>Administrator ID</label><input id="settingAdminId" readonly></div>
+    </div>
+    <p class="help">School identity and ownership are protected. Changes to ownership or administrator identity require the platform's verified support process.</p>
+  </div>
+  <div class="panel">
+    <div class="panel-heading"><h3>Workspace Preferences</h3></div>
+    <form id="schoolPreferencesForm" class="form-grid">
+      <div class="field"><label for="preferenceSession">Academic Session</label><input id="preferenceSession" required maxlength="20" placeholder="2026/2027" pattern="[0-9]{4}/[0-9]{4}"></div>
+      <div class="field"><label for="preferenceDateFormat">Date Format</label><select id="preferenceDateFormat"><option>DD/MM/YYYY</option><option>MM/DD/YYYY</option><option>YYYY-MM-DD</option></select></div>
+      <div class="field"><label for="preferenceTimezone">Time Zone</label><select id="preferenceTimezone"><option value="Africa/Lagos">West Africa Time — Lagos</option><option value="Africa/Accra">Greenwich Mean Time — Accra</option><option value="UTC">UTC</option></select></div>
+      <div class="field full"><button class="btn" id="saveSchoolPreferences" type="submit">Save Preferences</button><p class="help" id="preferencesStatus" role="status" aria-live="polite"></p></div>
+    </form>
+  </div>
+  <div class="panel">
+    <div class="panel-heading"><h3>Administrator Account & Access</h3><span class="pill">Owner administrator</span></div>
+    <p class="muted">Your school currently uses one verified owner-administrator account. Teacher accounts have separate, restricted permissions and cannot manage school settings, staff or attendance approvals.</p>
+    <div class="form-actions"><button class="btn light" id="sendAdminPasswordReset" type="button">Send Password Reset Email</button></div>
+    <p class="help" id="accountSecurityStatus" role="status" aria-live="polite">Additional administrator invitations and custom permission groups are not enabled yet.</p>
+  </div>
+  <div class="panel">
+    <div class="panel-heading"><h3>Current Role Permissions</h3></div>
+    <div class="table-wrap"><table><thead><tr><th>Capability</th><th>School Administrator</th><th>Teacher</th></tr></thead><tbody>
+      <tr><td>View school student records</td><td>Full school access</td><td>Assigned classes only</td></tr>
+      <tr><td>Register students</td><td>Yes</td><td>Assigned classes only</td></tr>
+      <tr><td>Edit existing student records</td><td>Yes</td><td>No</td></tr>
+      <tr><td>Create teacher accounts</td><td>Yes</td><td>No</td></tr>
+      <tr><td>Record and submit attendance</td><td>No</td><td>Assigned classes only</td></tr>
+      <tr><td>Approve attendance</td><td>Yes</td><td>No</td></tr>
+      <tr><td>Change school preferences</td><td>Yes</td><td>No</td></tr>
+    </tbody></table></div>
   </div>
 </section>
 
