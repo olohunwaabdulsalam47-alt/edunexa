@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "edunexa-pwa-v2";
+const CACHE_NAME = "edunexa-pwa-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -12,8 +12,9 @@ const APP_SHELL = [
   "./super-admin.html",
   "./manifest.json",
   "./app-install.js",
-  "./edunexa-192.png",
-  "./edunexa-512.png"
+  "./edunexa-mark.svg",
+  "./edunexa-logo.svg",
+  "./favicon.svg"
 ];
 
 self.addEventListener("install", event => {
