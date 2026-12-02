@@ -14,7 +14,7 @@
  * Teacher-specific permissions remain disabled until the staff schema and
  * assignment model are verified. OMNIADMIN remains read-only.
  */
-import admin from "firebase-admin";
+import admin from "firebase-admin";\nimport { getStorage } from "firebase-admin/storage";
 import crypto from "node:crypto";
 
 const PROJECT_ID = "edunexa-35d82";
@@ -291,7 +291,7 @@ async function issueStudentUploadUrl(actor, schoolId, body, app) {
   const size = Number(body.size);
   if (!Number.isFinite(size) || size < 1 || size > maxBytes) fail(400, "File size exceeds the allowed limit.");
   const bucketName = cleanString(process.env.EDUNEXA_STORAGE_BUCKET, 180) || (PROJECT_ID + ".firebasestorage.app");
-  const bucket = app.storage().bucket(bucketName);
+  const bucket = getStorage(app).bucket(bucketName);
   const fileId = crypto.randomUUID();
   const objectPath = "schools/" + schoolId + "/students/" + id + "/" + (isPhoto ? "photo/" : "documents/") + fileId + "-" + name;
   const file = bucket.file(objectPath);
@@ -320,6 +320,18 @@ async function saveStudentFile(actor, schoolId, body) {
   if (kind === "photo") await studentRef.update({ photoPath:objectPath, photoUpdatedAt:admin.firestore.FieldValue.serverTimestamp() });
   await audit(actor, schoolId, "student.file_uploaded", id);
   return { fileId:file.fileId, kind, name:file.name, saved:true };
+}
+async function studentFileDownloadUrl(actor, schoolId, body, app) {
+  const id=requireText(body.studentRecordId,"Student record ID",128);
+  const fileId=requireText(body.fileId,"File ID",80);
+  const studentRef=actor.db.doc("students/"+id), snap=await studentRef.get();
+  if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Student not found in this school.");
+  if(actor.role==="teacher"&&!actor.assignedClasses.includes(snap.data().className)) fail(403,"You are not assigned to this student's class.");
+  const fileSnap=await studentRef.collection("files").doc(fileId).get();
+  if(!fileSnap.exists) fail(404,"Student file not found.");
+  const data=fileSnap.data(), bucketName=cleanString(process.env.EDUNEXA_STORAGE_BUCKET,180)||(PROJECT_ID+".firebasestorage.app");
+  const [url]=await getStorage(app).bucket(bucketName).file(data.objectPath).getSignedUrl({version:"v4",action:"read",expires:Date.now()+5*60*1000});
+  return {url,expiresInSeconds:300,name:data.name||""};
 }
 async function listStudentFiles(actor, schoolId, body) {
   const id = requireText(body.studentRecordId, "Student record ID", 128);
@@ -644,6 +656,20 @@ export default async function handler(req, res) {
         result = await getDashboardPreferences(actor, schoolId); break;
       case "school.preferences.save":
         result = await saveDashboardPreferences(actor, schoolId, body); break;
+      case "students.history":
+        result = await listStudentHistory(actor, schoolId, body); break;
+      case "students.bulk":
+        result = await createBulkStudents(actor, schoolId, body); break;
+      case "students.transition":
+        result = await transitionStudent(actor, schoolId, body); break;
+      case "students.uploadUrl":
+        result = await issueStudentUploadUrl(actor, schoolId, body, app); break;
+      case "students.file.save":
+        result = await saveStudentFile(actor, schoolId, body); break;
+      case "students.files.list":
+        result = await listStudentFiles(actor, schoolId, body); break;
+      case "students.file.downloadUrl":
+        result = await studentFileDownloadUrl(actor, schoolId, body, app); break;
       case "students.list":
         result = await listStudents(actor, schoolId, body); break;
       case "teachers.list":
