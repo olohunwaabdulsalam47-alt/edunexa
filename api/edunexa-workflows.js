@@ -259,8 +259,13 @@ async function transitionAttendance(actor, schoolId, body, targetState) {
   await actor.db.runTransaction(async tx => {
     const snap = await tx.get(ref);
     if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Attendance session not found in this school.");
-    const current = snap.data().state;
-    if (actor.role !== "teacher" || !actor.assignedClasses.includes(snap.data().className)) fail(403, "Only the assigned teacher can submit or approve this class attendance.");
+    const session = snap.data();
+    const current = session.state;
+    if (targetState === "submitted") {
+      if (actor.role !== "teacher" || !actor.assignedClasses.includes(session.className) || session.createdBy !== actor.uid) fail(403, "Only the assigned teacher who recorded this attendance can submit it.");
+    } else if (targetState === "approved") {
+      if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance.");
+    }
     const expected = targetState === "submitted" ? "draft" : "submitted";
     if (current !== expected) fail(409, "Attendance session is not in the required state.");
     tx.update(ref, {
@@ -326,6 +331,11 @@ async function reviewCorrection(actor, schoolId, body) {
   await audit(actor, schoolId, "attendance.correction_" + (decision === "approve" ? "approved" : "rejected"), correctionId);
   return { correctionId, status: decision === "approve" ? "approved" : "rejected" };
 }
+async function listPendingAttendance(actor, schoolId) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can review pending attendance.");
+  const snap = await actor.db.collection("attendanceSessions").where("schoolId", "==", schoolId).where("state", "==", "submitted").limit(200).get();
+  return snap.docs.map(doc => { const d=doc.data(); return { sessionId:doc.id, date:d.date||"", className:d.className||"", subject:d.subject||"", entryCount:Array.isArray(d.entries)?d.entries.length:0 }; }).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
 async function attendanceReport(actor, schoolId, body) {
   const from = requireText(body.from, "Start date", 10);
   const to = requireText(body.to, "End date", 10);
@@ -356,8 +366,8 @@ export default async function handler(req, res) {
     const app = getApp();
     const actor = await authenticate(req, app);
     const { schoolId } = await resolveSchool(actor, body.schoolId);
-    const attendanceWriteActions = new Set(["attendance.create", "attendance.submit", "attendance.approve", "attendance.correction.review", "attendance.correction.request"]);
-    if (attendanceWriteActions.has(action) && actor.role !== "teacher") fail(403, "Only an authorized teacher can record or change attendance.");
+    if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && actor.role !== "teacher") fail(403, "Only an authorized teacher can record or submit attendance.");
+    if (["attendance.approve", "attendance.correction.review"].includes(action) && actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance or review corrections.");
     if (actor.role === "teacher" && ["students.create","students.update","students.status","teachers.create"].includes(action)) fail(403, "Teacher accounts cannot manage school records.");
     let result;
     switch (action) {
@@ -374,6 +384,8 @@ export default async function handler(req, res) {
         result = await updateStudent(actor, schoolId, body); break;
       case "students.status":
         result = await changeStudentStatus(actor, schoolId, body); break;
+      case "attendance.pending":
+        result = await listPendingAttendance(actor, schoolId); break;
       case "attendance.create":
         result = await createAttendance(actor, schoolId, body); break;
       case "attendance.submit":
