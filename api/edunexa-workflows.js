@@ -401,7 +401,7 @@ async function updateStudent(actor, schoolId, body) {
   if(updates.name!==undefined&&!updates.name) fail(400,"Student name is required.");
   if(updates.className!==undefined&&!updates.className) fail(400,"Class is required.");
   if(updates.dateOfBirth!==undefined) updates.dateOfBirth=validateDate(updates.dateOfBirth,"Date of birth");
-  if(updates.academicSession!==undefined&&!/^\d{4}\/\d{4}$/.test(updates.academicSession)) fail(400,"Academic session must use YYYY/YYYY.");
+  if(updates.academicSession!==undefined&&updates.academicSession!==""&&!/^\d{4}\/\d{4}$/.test(updates.academicSession)) fail(400,"Academic session must use YYYY/YYYY.");
   if(updates.admissionNumber!==undefined) updates.admissionNumberNormalized=normalizeKey(updates.admissionNumber);
   if(body.gender!==undefined) {
     const gender=cleanString(body.gender,24).toLowerCase();
