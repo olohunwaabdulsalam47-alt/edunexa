@@ -18,7 +18,7 @@ document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",(
 $("todayDate").textContent=new Date().toLocaleDateString("en-NG",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 function stats(){$("totalStudents").textContent=students.length;$("totalIds").textContent=students.filter(s=>s.studentId).length;$("totalClasses").textContent=new Set(students.map(s=>s.className).filter(Boolean)).size;}
 function renderDashboard(){stats();const rows=students.slice(0,5);$("recentStudents").innerHTML=rows.length?rows.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>—</td></tr>`).join(""):'<tr><td colspan="4" class="empty">No students registered yet.</td></tr>';}
-function friendlyAction(value){return String(value||"School activity").replace(/[._]/g," ").replace(/\\b\\w/g,m=>m.toUpperCase());}
+function friendlyAction(value){return String(value||"School activity").replace(/[._]/g," ").replace(/\b\w/g,m=>m.toUpperCase());}
 async function loadOverview(){
  if(currentRole!=="administrator")return;
  const d=await api("dashboard.overview");
