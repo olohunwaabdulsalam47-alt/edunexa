@@ -13,6 +13,8 @@ const APP_SHELL = [
   "./manifest.json",
   "./app-install.js",
   "./edunexa-mark.svg",
+  "./edunexa-192.png",
+  "./edunexa-512.png",
   "./edunexa-logo.svg",
   "./favicon.svg"
 ];
