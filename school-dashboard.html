@@ -468,7 +468,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
     </form>
     <hr>
     <div class="form-grid">
-      <div class="field"><label for="studentPhotoFile">Student Photograph (JPG, PNG, WebP; max 5MB)</label><input id="studentPhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button class="btn light small" id="uploadStudentPhoto" type="button">Upload Photograph</button></div>
+      <div class="field full"><div id="studentPhotoPreview" aria-live="polite"></div></div><div class="field"><label for="studentPhotoFile">Student Photograph (JPG, PNG, WebP; max 5MB)</label><input id="studentPhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button class="btn light small" id="uploadStudentPhoto" type="button">Upload Photograph</button></div>
       <div class="field"><label for="studentDocumentFile">Student Document (PDF, image or Word; max 10MB)</label><input id="studentDocumentFile" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"><input id="studentDocumentLabel" placeholder="Document title (e.g. Birth Certificate)"><button class="btn light small" id="uploadStudentDocument" type="button">Upload Document</button></div>
     </div>
     <div class="field"><h3>Student Documents</h3><div id="studentFilesList" class="help">Loading documents…</div></div>
