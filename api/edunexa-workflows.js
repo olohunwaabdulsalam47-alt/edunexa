@@ -304,6 +304,10 @@ export default async function handler(req, res) {
     const app = getApp();
     const actor = await authenticate(req, app);
     const { schoolId } = await resolveSchool(actor, body.schoolId);
+    const attendanceWriteActions = new Set(["attendance.create", "attendance.submit", "attendance.approve", "attendance.correction.review"]);
+    if (attendanceWriteActions.has(action) && !actor.platformAdmin) {
+      fail(403, "School administrator accounts cannot mark, submit, approve or alter attendance. Sign in with an authorized teacher account.");
+    }
     let result;
     switch (action) {
       case "students.list":
