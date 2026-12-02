@@ -5,6 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#073d2b">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <meta name="description" content="EDUNEXA School Admin attendance and student management dashboard.">
 <title>EDUNEXA | School Admin</title>
 
@@ -47,14 +48,7 @@ button {cursor:pointer}
   padding:0 8px 24px;
   border-bottom:1px solid #ffffff25;
 }
-.brand-icon {
-  width:42px;height:42px;
-  display:grid;place-items:center;
-  border-radius:11px;
-  background:var(--gold);
-  color:var(--green);
-  font-size:25px;font-weight:bold;
-}
+.brand-icon{width:42px;height:42px;display:block;object-fit:contain;flex-shrink:0}
 .brand h2 {font-size:21px;letter-spacing:1px}
 .brand small {
   display:block;font-size:9px;
@@ -270,7 +264,7 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
 
 <aside class="sidebar" id="sidebar">
   <div class="brand">
-    <div class="brand-icon">E</div>
+    <img class="brand-icon" src="./edunexa-mark.svg" alt="EDUNEXA logo">
     <div>
       <h2>EDUNEXA</h2>
       <small>SMARTER ATTENDANCE</small>
