@@ -15,7 +15,8 @@
  * assignment model are verified. OMNIADMIN remains read-only.
  */
 import admin from "firebase-admin";
-import { getStorage } from "firebase-admin/storage";\nimport crypto from "node:crypto";
+import { getStorage } from "firebase-admin/storage";
+import crypto from "node:crypto";
 
 const PROJECT_ID = "edunexa-35d82";
 const PLATFORM_ADMIN_UID = "Dh3c7nXrmlVrZ9livLIgHNIGHYq2";
