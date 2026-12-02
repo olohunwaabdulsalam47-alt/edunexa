@@ -115,17 +115,23 @@ function requireText(value, label, max = 120) {
   return result;
 }
 async function listStudents(actor, schoolId, body) {
-  const limit = Math.min(Math.max(Number(body.limit) || 100, 1), 200);
-  const snap = await actor.db.collection("students")
-    .where("schoolId", "==", schoolId).limit(limit).get();
-  return snap.docs.map(doc => {
-    const d = doc.data();
-    return {
-      id: doc.id, studentId: d.studentId || "", name: d.name || "",
-      className: d.className || "", status: d.status || "active",
-      gender: d.gender || "", campusId: d.campusId || ""
-    };
-  }).filter(student => actor.role !== "teacher" || actor.assignedClasses.includes(student.className));
+  const limit = Math.min(Math.max(Number(body.limit)||1000,1),1000);
+  const snap = await actor.db.collection("students").where("schoolId","==",schoolId).limit(limit).get();
+  let rows = snap.docs.map(doc => {
+    const d=doc.data();
+    return { id:doc.id, studentId:d.studentId||"", name:d.name||"", className:d.className||"",
+      status:d.status||"active", gender:d.gender||"", campusId:d.campusId||"",
+      admissionNumber:d.admissionNumber||"", dateOfBirth:d.dateOfBirth||"",
+      academicSession:d.academicSession||"", phone:d.phone||"", address:d.address||"",
+      guardian:d.guardian||{}, photoPath:d.photoPath||"", createdAt:d.createdAt?.toDate?.().toISOString?.()||"" };
+  }).filter(student=>actor.role!=="teacher"||actor.assignedClasses.includes(student.className));
+  const q=normalizeKey(body.search);
+  if(q) rows=rows.filter(x=>[x.studentId,x.name,x.className,x.status,x.admissionNumber,x.academicSession,x.phone,x.guardian.name,x.guardian.phone].some(v=>normalizeKey(v).includes(q)));
+  for(const key of ["className","status","academicSession","campusId"]) {
+    const value=cleanString(body[key],100);
+    if(value) rows=rows.filter(x=>normalizeKey(x[key])===normalizeKey(value));
+  }
+  return { students:rows, total:rows.length, capped:snap.size===limit };
 }
 async function listTeachers(actor, schoolId) {
   const snap = await actor.db.collection("teachers").where("schoolId", "==", schoolId).limit(300).get();
@@ -162,56 +168,255 @@ async function createTeacher(actor, schoolId, body, app) {
   await audit(actor, schoolId, "teacher.created", user.uid);
   return { teacherId, name, assignedClasses, temporaryPasswordProvided:true };
 }
-async function createStudent(actor, schoolId, body) {
+
+function normalizeKey(value) {
+  return cleanString(value, 120).toLocaleLowerCase("en").replace(/\\s+/g, " ");
+}
+function validateDate(value, label) {
+  const v = cleanString(value, 10);
+  if (v && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(v) || Number.isNaN(Date.parse(v)))) fail(400, label + " must use YYYY-MM-DD.");
+  return v;
+}
+async function findStudentDuplicates(actor, schoolId, candidate, excludeId = "") {
+  const snap = await actor.db.collection("students").where("schoolId", "==", schoolId).limit(1000).get();
+  const admission = normalizeKey(candidate.admissionNumber);
+  const name = normalizeKey(candidate.name);
+  const dob = cleanString(candidate.dateOfBirth, 10);
+  const matches = [];
+  for (const doc of snap.docs) {
+    if (doc.id === excludeId) continue;
+    const d = doc.data();
+    const sameAdmission = admission && normalizeKey(d.admissionNumber) === admission;
+    const sameNameDob = name && dob && normalizeKey(d.name) === name && cleanString(d.dateOfBirth, 10) === dob;
+    if (sameAdmission || sameNameDob) matches.push({
+      id: doc.id, studentId: d.studentId || "", name: d.name || "",
+      admissionNumber: d.admissionNumber || "", className: d.className || "",
+      match: sameAdmission ? "admission_number" : "name_and_date_of_birth"
+    });
+  }
+  return matches.slice(0, 10);
+}
+async function writeStudentHistory(actor, schoolId, studentRecordId, event, before, after, reason = "") {
+  await actor.db.collection("studentHistory").add({
+    schoolId, studentRecordId, event, reason: cleanString(reason, 500),
+    before: before || {}, after: after || {}, actorUid: actor.uid,
+    actorRole: actor.role || "platform_admin",
+    createdAt: admin.firestore.FieldValue.serverTimestamp()
+  });
+}
+async function listStudentHistory(actor, schoolId, body) {
+  const id = requireText(body.studentRecordId, "Student record ID", 128);
+  const student = await actor.db.doc("students/" + id).get();
+  if (!student.exists || student.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
+  if (actor.role === "teacher" && !actor.assignedClasses.includes(student.data().className)) fail(403, "You are not assigned to this student's class.");
+  const snap = await actor.db.collection("studentHistory").where("schoolId", "==", schoolId).limit(500).get();
+  return snap.docs.map(d => ({ id:d.id, ...d.data(), createdAt:d.data().createdAt?.toDate?.().toISOString?.() || "" }))
+    .filter(x => x.studentRecordId === id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,100);
+}
+async function createBulkStudents(actor, schoolId, body) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can bulk-register students.");
+  if (!Array.isArray(body.students) || body.students.length < 1 || body.students.length > 50) fail(400, "Import between 1 and 50 students per batch.");
+  const results = [];
+  for (const item of body.students) {
+    try {
+      const duplicateMatches = await findStudentDuplicates(actor, schoolId, item);
+      if (duplicateMatches.length) {
+        results.push({ name: cleanString(item.name,100), status:"duplicate", matches:duplicateMatches });
+        continue;
+      }
+      const created = await createStudent(actor, schoolId, item, { skipDuplicateCheck:true });
+      results.push({ name: cleanString(item.name,100), status:"created", ...created });
+    } catch (e) {
+      results.push({ name: cleanString(item?.name,100), status:"error", error:e.status ? e.message : "Could not register this row." });
+    }
+  }
+  await audit(actor, schoolId, "students.bulk_registration", "", "success");
+  return { total: results.length, created: results.filter(x=>x.status==="created").length,
+    duplicates: results.filter(x=>x.status==="duplicate").length, errors: results.filter(x=>x.status==="error").length, results };
+}
+async function transitionStudent(actor, schoolId, body) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can complete student lifecycle workflows.");
+  const id = requireText(body.studentRecordId, "Student record ID", 128);
+  const action = cleanString(body.transition, 24).toLowerCase();
+  if (!["promote","transfer","graduate","withdraw"].includes(action)) fail(400, "Unsupported student workflow.");
+  const ref = actor.db.doc("students/" + id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
+  const before = snap.data();
+  const reason = requireText(body.reason, "Reason", 500);
+  const updates = { updatedAt:admin.firestore.FieldValue.serverTimestamp(), updatedBy:actor.uid };
+  if (action === "promote") {
+    updates.className = requireText(body.toClass, "Destination class", 80);
+    if (body.academicSession) {
+      const session = requireText(body.academicSession, "Academic session", 20);
+      if (!/^\\d{4}\\/\\d{4}$/.test(session)) fail(400, "Academic session must use YYYY/YYYY.");
+      updates.academicSession = session;
+    }
+  } else if (action === "transfer") {
+    const campus = cleanString(body.toCampusId, 128);
+    const className = cleanString(body.toClass, 80);
+    if (!campus && !className) fail(400, "Enter a destination campus or class.");
+    if (campus) updates.campusId = campus;
+    if (className) updates.className = className;
+    updates.lastTransferAt = admin.firestore.FieldValue.serverTimestamp();
+  } else if (action === "graduate") {
+    updates.status = "completed";
+    updates.graduatedAt = admin.firestore.FieldValue.serverTimestamp();
+  } else {
+    updates.status = "withdrawn";
+    updates.withdrawnAt = admin.firestore.FieldValue.serverTimestamp();
+  }
+  await ref.update(updates);
+  const after = { ...before, ...Object.fromEntries(Object.entries(updates).filter(([k])=>!k.endsWith("At"))) };
+  await writeStudentHistory(actor, schoolId, id, action, {
+    className:before.className||"", academicSession:before.academicSession||"", campusId:before.campusId||"", status:before.status||"active"
+  }, {
+    className:after.className||"", academicSession:after.academicSession||"", campusId:after.campusId||"", status:after.status||"active"
+  }, reason);
+  await audit(actor, schoolId, "student." + action, id);
+  return { id, transition:action, className:after.className, status:after.status||"active" };
+}
+async function issueStudentUploadUrl(actor, schoolId, body, app) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can upload student files.");
+  const id = requireText(body.studentRecordId, "Student record ID", 128);
+  const snap = await actor.db.doc("students/" + id).get();
+  if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
+  const name = requireText(body.fileName, "File name", 180).replace(/[^a-zA-Z0-9._-]/g, "_");
+  const contentType = cleanString(body.contentType, 100).toLowerCase();
+  const kind = cleanString(body.kind, 20).toLowerCase();
+  const isPhoto = kind === "photo" && ["image/jpeg","image/png","image/webp"].includes(contentType);
+  const isDocument = kind === "document" && ["application/pdf","image/jpeg","image/png","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/msword"].includes(contentType);
+  if (!isPhoto && !isDocument) fail(400, "Unsupported student file type.");
+  const maxBytes = isPhoto ? 5*1024*1024 : 10*1024*1024;
+  const size = Number(body.size);
+  if (!Number.isFinite(size) || size < 1 || size > maxBytes) fail(400, "File size exceeds the allowed limit.");
+  const bucketName = cleanString(process.env.EDUNEXA_STORAGE_BUCKET, 180) || (PROJECT_ID + ".firebasestorage.app");
+  const bucket = app.storage().bucket(bucketName);
+  const fileId = crypto.randomUUID();
+  const objectPath = "schools/" + schoolId + "/students/" + id + "/" + (isPhoto ? "photo/" : "documents/") + fileId + "-" + name;
+  const file = bucket.file(objectPath);
+  const [uploadUrl] = await file.getSignedUrl({ version:"v4", action:"write", expires:Date.now()+10*60*1000, contentType });
+  return { uploadUrl, objectPath, fileId, expiresInSeconds:600, maxBytes };
+}
+async function saveStudentFile(actor, schoolId, body) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can manage student files.");
+  const id = requireText(body.studentRecordId, "Student record ID", 128);
+  const studentRef = actor.db.doc("students/" + id);
+  const studentSnap = await studentRef.get();
+  if (!studentSnap.exists || studentSnap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
+  const objectPath = requireText(body.objectPath, "Uploaded file path", 500);
+  if (!objectPath.startsWith("schools/" + schoolId + "/students/" + id + "/")) fail(403, "File path does not belong to this student.");
+  const kind = cleanString(body.kind,20).toLowerCase();
+  if (!["photo","document"].includes(kind)) fail(400, "Invalid student file category.");
+  const file = {
+    fileId:requireText(body.fileId,"File ID",80), name:requireText(body.fileName,"File name",180),
+    contentType:requireText(body.contentType,"File type",100), size:Number(body.size),
+    objectPath, kind, label:cleanString(body.label,80),
+    uploadedBy:actor.uid, uploadedAt:admin.firestore.FieldValue.serverTimestamp()
+  };
+  if (!Number.isFinite(file.size) || file.size < 1 || file.size > (kind==="photo"?5:10)*1024*1024) fail(400, "Invalid file size.");
+  const fileRef = studentRef.collection("files").doc(file.fileId);
+  await fileRef.create(file);
+  if (kind === "photo") await studentRef.update({ photoPath:objectPath, photoUpdatedAt:admin.firestore.FieldValue.serverTimestamp() });
+  await audit(actor, schoolId, "student.file_uploaded", id);
+  return { fileId:file.fileId, kind, name:file.name, saved:true };
+}
+async function listStudentFiles(actor, schoolId, body) {
+  const id = requireText(body.studentRecordId, "Student record ID", 128);
+  const ref = actor.db.doc("students/" + id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
+  if (actor.role === "teacher" && !actor.assignedClasses.includes(snap.data().className)) fail(403, "You are not assigned to this student's class.");
+  const files = await ref.collection("files").limit(100).get();
+  return files.docs.map(d=>{const x=d.data();return {fileId:d.id,name:x.name||"",kind:x.kind||"document",contentType:x.contentType||"",size:x.size||0,label:x.label||"",objectPath:x.objectPath||"",uploadedAt:x.uploadedAt?.toDate?.().toISOString?.()||""};});
+}
+async function createStudent(actor, schoolId, body, options = {}) {
   if (actor.role !== "administrator" && actor.role !== "teacher" && !actor.platformAdmin) fail(403, "You are not authorized to register students.");
-  const name = requireText(body.name, "Student name");
-  const className = requireText(body.className, "Class");
+  const name = requireText(body.name || body.fullName, "Student name");
+  const className = requireText(body.className, "Class", 80);
   if (actor.role === "teacher" && !actor.assignedClasses.includes(className)) fail(403, "You can register students only in your assigned classes.");
-  const gender = cleanString(body.gender, 24);
-  if (gender && !["male", "female", "other", "prefer_not_to_say"].includes(gender.toLowerCase())) fail(400, "Invalid gender value.");
+  const gender = cleanString(body.gender, 24).toLowerCase();
+  if (gender && !["male","female","other","prefer_not_to_say"].includes(gender)) fail(400, "Invalid gender value.");
+  const admissionNumber = cleanString(body.admissionNumber, 50);
+  const dateOfBirth = validateDate(body.dateOfBirth, "Date of birth");
+  const academicSession = requireText(body.academicSession || body.session || "2026/2027", "Academic session", 20);
+  if (!/^\\d{4}\\/\\d{4}$/.test(academicSession)) fail(400, "Academic session must use YYYY/YYYY.");
+  const guardian = {
+    name:cleanString(body.guardianName,100), relationship:cleanString(body.guardianRelationship,40),
+    phone:cleanString(body.guardianPhone,30), email:cleanString(body.guardianEmail,120),
+    address:cleanString(body.guardianAddress,300)
+  };
+  const phone = cleanString(body.phone,30), address = cleanString(body.address,300);
+  if (!options.skipDuplicateCheck) {
+    const duplicates = await findStudentDuplicates(actor, schoolId, { name, admissionNumber, dateOfBirth });
+    if (duplicates.length) fail(409, "Possible duplicate student found. Review the matching record before registering.", { duplicates });
+  }
   const studentId = makeStudentId();
   const ref = actor.db.collection("students").doc();
   const data = {
-    schoolId, schoolCode: "EDU-" + schoolId, studentId, name, className,
-    gender: gender.toLowerCase(), status: "active",
-    createdBy: actor.uid, createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    recordSource: "edunexa-secure-api"
+    schoolId, schoolCode:"EDU-"+schoolId, studentId, name, className, gender,
+    admissionNumber, admissionNumberNormalized:normalizeKey(admissionNumber),
+    dateOfBirth, academicSession, phone, address, guardian,
+    status:"active", createdBy:actor.uid,
+    createdAt:admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt:admin.firestore.FieldValue.serverTimestamp(),
+    recordSource:"edunexa-secure-api"
   };
   await ref.create(data);
+  await writeStudentHistory(actor, schoolId, ref.id, "registered", {}, {
+    studentId, name, className, academicSession, status:"active"
+  }, "Initial registration");
   await audit(actor, schoolId, "student.created", ref.id);
-  return { id: ref.id, studentId };
+  return { id:ref.id, studentId };
 }
 async function updateStudent(actor, schoolId, body) {
-  const id = requireText(body.studentRecordId, "Student record ID", 128);
-  const ref = actor.db.doc("students/" + id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
-  const updates = {};
-  if (body.name !== undefined) updates.name = requireText(body.name, "Student name");
-  if (body.className !== undefined) updates.className = requireText(body.className, "Class");
-  if (body.gender !== undefined) {
-    const gender = cleanString(body.gender, 24).toLowerCase();
-    if (gender && !["male", "female", "other", "prefer_not_to_say"].includes(gender)) fail(400, "Invalid gender value.");
-    updates.gender = gender;
+  if(actor.role!=="administrator"&&!actor.platformAdmin) fail(403,"Only the school administrator can edit existing student records.");
+  const id=requireText(body.studentRecordId,"Student record ID",128);
+  const ref=actor.db.doc("students/"+id), snap=await ref.get();
+  if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Student not found in this school.");
+  const before=snap.data(), updates={};
+  const fields=["name","className","admissionNumber","dateOfBirth","academicSession","phone","address"];
+  for(const key of fields) if(body[key]!==undefined) updates[key]=cleanString(body[key],key==="address"?300: key==="name"?100: key==="admissionNumber"?50: key==="phone"?30: key==="className"?80:20);
+  if(updates.name!==undefined&&!updates.name) fail(400,"Student name is required.");
+  if(updates.className!==undefined&&!updates.className) fail(400,"Class is required.");
+  if(updates.dateOfBirth!==undefined) updates.dateOfBirth=validateDate(updates.dateOfBirth,"Date of birth");
+  if(updates.academicSession!==undefined&&!/^\\d{4}\\/\\d{4}$/.test(updates.academicSession)) fail(400,"Academic session must use YYYY/YYYY.");
+  if(updates.admissionNumber!==undefined) updates.admissionNumberNormalized=normalizeKey(updates.admissionNumber);
+  if(body.gender!==undefined) {
+    const gender=cleanString(body.gender,24).toLowerCase();
+    if(gender&&!["male","female","other","prefer_not_to_say"].includes(gender)) fail(400,"Invalid gender value.");
+    updates.gender=gender;
   }
-  if (!Object.keys(updates).length) fail(400, "No supported student fields were supplied.");
-  updates.updatedAt = admin.firestore.FieldValue.serverTimestamp();
-  updates.updatedBy = actor.uid;
+  if(body.guardian!==undefined) {
+    if(!body.guardian||typeof body.guardian!=="object"||Array.isArray(body.guardian)) fail(400,"Guardian details must be an object.");
+    updates.guardian={name:cleanString(body.guardian.name,100),relationship:cleanString(body.guardian.relationship,40),
+      phone:cleanString(body.guardian.phone,30),email:cleanString(body.guardian.email,120),address:cleanString(body.guardian.address,300)};
+  }
+  if(updates.admissionNumber||updates.dateOfBirth||updates.name) {
+    const duplicate=await findStudentDuplicates(actor,schoolId,{name:updates.name||before.name,admissionNumber:updates.admissionNumber??before.admissionNumber,dateOfBirth:updates.dateOfBirth??before.dateOfBirth},id);
+    if(duplicate.length) fail(409,"These details match another student record. Check the directory before saving.");
+  }
+  if(!Object.keys(updates).length) fail(400,"No supported student fields were supplied.");
+  updates.updatedAt=admin.firestore.FieldValue.serverTimestamp(); updates.updatedBy=actor.uid;
   await ref.update(updates);
-  await audit(actor, schoolId, "student.updated", id);
-  return { id, updated: Object.keys(updates).filter(k => !k.endsWith("At") && !k.endsWith("By")) };
+  const safeBefore={name:before.name||"",className:before.className||"",admissionNumber:before.admissionNumber||"",academicSession:before.academicSession||"",status:before.status||"active"};
+  const safeAfter={...safeBefore,...Object.fromEntries(Object.entries(updates).filter(([k])=>!["updatedAt","updatedBy","admissionNumberNormalized"].includes(k)))};
+  await writeStudentHistory(actor,schoolId,id,"profile_updated",safeBefore,safeAfter,"Profile details edited");
+  await audit(actor,schoolId,"student.updated",id);
+  return {id,updated:Object.keys(updates).filter(k=>!k.endsWith("At")&&!k.endsWith("By"))};
 }
 async function changeStudentStatus(actor, schoolId, body) {
-  const id = requireText(body.studentRecordId, "Student record ID", 128);
-  const status = cleanString(body.status, 24).toLowerCase();
-  if (!STUDENT_STATUSES.has(status)) fail(400, "Unsupported student status.");
-  const ref = actor.db.doc("students/" + id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
-  await ref.update({ status, updatedAt: admin.firestore.FieldValue.serverTimestamp(), updatedBy: actor.uid });
-  await audit(actor, schoolId, "student.status_changed", id);
-  return { id, status };
+  if(actor.role!=="administrator"&&!actor.platformAdmin) fail(403,"Only the school administrator can change student status.");
+  const id=requireText(body.studentRecordId,"Student record ID",128);
+  const status=cleanString(body.status,24).toLowerCase();
+  if(!STUDENT_STATUSES.has(status)) fail(400,"Unsupported student status.");
+  const ref=actor.db.doc("students/"+id), snap=await ref.get();
+  if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Student not found in this school.");
+  const before=snap.data(), reason=cleanString(body.reason,500);
+  await ref.update({status,updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedBy:actor.uid});
+  await writeStudentHistory(actor,schoolId,id,"status_changed",{status:before.status||"active"},{status},reason||"Status changed by administrator");
+  await audit(actor,schoolId,"student.status_changed",id);
+  return {id,status};
 }
 async function createAttendance(actor, schoolId, body) {
   const date = requireText(body.date, "Attendance date", 10);
@@ -430,7 +635,7 @@ export default async function handler(req, res) {
     const { schoolId } = await resolveSchool(actor, body.schoolId);
     if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && actor.role !== "teacher") fail(403, "Only an authorized teacher can record or submit attendance.");
     if (["attendance.approve", "attendance.correction.review"].includes(action) && actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance or review corrections.");
-    if (actor.role === "teacher" && ["students.update","students.status","teachers.create"].includes(action)) fail(403, "Teachers may register students only in their assigned classes and cannot edit or manage existing records.");
+    if (actor.role === "teacher" && ["students.update","students.status","students.bulk","students.transition","students.uploadUrl","students.file.save","students.files.list","students.history","teachers.create"].includes(action)) fail(403, "Teachers may register students only in their assigned classes and cannot edit or manage existing records.");
     let result;
     switch (action) {
       case "dashboard.overview":
