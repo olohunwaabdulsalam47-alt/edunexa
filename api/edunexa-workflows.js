@@ -38,9 +38,10 @@ function getApp() {
 function cleanString(value, max = 160) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
-function fail(status, message) {
+function fail(status, message, details) {
   const error = new Error(message);
   error.status = status;
+  if (details !== undefined) error.details = details;
   throw error;
 }
 function parseBody(req) {
@@ -706,7 +707,8 @@ export default async function handler(req, res) {
     if (status >= 500) console.error("EDUNEXA workflow API error:", error.message);
     return res.status(status).json({
       ok: false,
-      error: status >= 500 ? "The workflow could not be completed." : error.message
+      error: status >= 500 ? "The workflow could not be completed." : error.message,
+      ...(error.details !== undefined ? { details: error.details } : {})
     });
   }
 }
