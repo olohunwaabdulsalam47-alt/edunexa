@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "edunexa-pwa-v3";
+const CACHE_NAME = "edunexa-pwa-v4";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -59,6 +59,26 @@ self.addEventListener("fetch", event => {
         return response;
       } catch (_) {
         return (await caches.match(request)) || (await caches.match("./index.html"));
+      }
+    })());
+    return;
+  }
+
+  // JavaScript modules: prefer the network so dashboard fixes are not trapped in a stale cache.
+  if (url.pathname.endsWith(".js")) {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request, { cache: "no-store" });
+        if (response && response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          cache.put(request, response.clone()).catch(() => {});
+        }
+        return response;
+      } catch (_) {
+        return (await caches.match(request)) || new Response("EDUNEXA script is unavailable offline.", {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8" }
+        });
       }
     })());
     return;
