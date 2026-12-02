@@ -5,6 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#073d2b">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <meta name="description" content="EDUNEXA School Portal Login">
 <title>EDUNEXA | School Login</title>
 
@@ -45,15 +46,7 @@ header{
   font-weight:900;
   letter-spacing:1px;
 }
-.logo-icon{
-  background:var(--gold);
-  color:var(--green);
-  width:39px;height:39px;
-  border-radius:10px;
-  display:grid;
-  place-items:center;
-  font-size:24px;
-}
+.logo-icon{width:42px;height:42px;display:block;object-fit:contain;flex-shrink:0}
 .home-link{
   color:white;
   text-decoration:none;
@@ -305,7 +298,7 @@ footer{
 <body>
 <header>
   <a href="./index.html" class="logo">
-    <span class="logo-icon">E</span>
+    <img class="logo-icon" src="./edunexa-mark.svg" alt="EDUNEXA logo">
     <span>EDUNEXA</span>
   </a>
   <a href="./index.html" class="home-link">← Back Home</a>
