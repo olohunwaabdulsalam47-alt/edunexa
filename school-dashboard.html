@@ -473,6 +473,14 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
     </div>
     <div class="field"><h3>Student Documents</h3><div id="studentFilesList" class="help">Loading documents…</div></div>
     <div class="field"><h3>Student History</h3><div id="studentHistoryList" class="help">Loading history…</div></div>
+    <div class="field" id="studentStatusAction">
+      <h3>Student Status</h3>
+      <div class="form-grid">
+        <div class="field"><label for="managedStudentStatus">Set Status</label><select id="managedStudentStatus"><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option><option value="completed">Graduated / Completed</option><option value="withdrawn">Withdrawn</option></select></div>
+        <div class="field"><label for="managedStatusReason">Reason *</label><input id="managedStatusReason" maxlength="500" placeholder="Reason for status change"></div>
+      </div>
+      <button class="btn light" id="saveStudentStatus" type="button">Update Student Status</button>
+    </div>
     <div class="field" id="studentLifecyclePanel">
       <h3>Student Lifecycle</h3>
       <div class="form-grid">
@@ -562,7 +570,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 </main>
 </div>
 
-<script type="module" src="./school-dashboard.js?v=20261202i"></script>
+<script type="module" src="./school-dashboard.js?v=20261202j"></script>
 <script src="./app-install.js" defer></script>
 </body>
 </html>
