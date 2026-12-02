@@ -1,8 +1,8 @@
 {
   "id": "./index.html",
-  "name": "EDUNEXA \u2014 One Platform. Every School. Endless Possibilities.",
+  "name": "EDUNEXA — Smarter Attendance",
   "short_name": "EDUNEXA",
-  "description": "EDUNEXA is a multi-school platform for school administration, attendance and learning services.",
+  "description": "EDUNEXA is a school attendance management platform for educational institutions.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -15,15 +15,9 @@
   "theme_color": "#073d2b",
   "icons": [
     {
-      "src": "./edunexa-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "./edunexa-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
+      "src": "./edunexa-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "any"
     }
   ]
