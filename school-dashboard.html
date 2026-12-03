@@ -522,9 +522,32 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
   </div>
 </section>
 
+<!-- TEACHER PROFILE -->
+<section class="pages" id="profile">
+  <div class="page-intro"><h1>My Teacher Profile</h1><p>Keep your personal details and profile photograph up to date.</p></div>
+  <div class="panel"><div class="panel-heading"><h3>My Photograph</h3><span class="pill">Your account only</span></div>
+    <div class="form-grid"><div class="field"><div id="teacherProfilePhotoPreview" class="photo-preview-box"><span>👤</span><strong>No photograph uploaded</strong></div><label for="teacherProfilePhotoFile">Choose photograph (JPG, PNG or WebP; max 5MB)</label><input id="teacherProfilePhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button class="btn light" id="uploadTeacherOwnPhoto" type="button">Upload / Change Photograph</button></div></div>
+  </div>
+  <div class="panel"><h3>Personal Details</h3><form id="teacherProfileForm" class="form-grid">
+    <div class="field"><label for="teacherProfileName">Full Name</label><input id="teacherProfileName" required maxlength="120"></div>
+    <div class="field"><label>Email / Teacher ID</label><input id="teacherProfileIdentity" readonly></div>
+    <div class="field"><label for="teacherProfilePhone">Phone</label><input id="teacherProfilePhone" maxlength="30"></div>
+    <div class="field"><label for="teacherProfileQualification">Qualification</label><input id="teacherProfileQualification" maxlength="160"></div>
+    <div class="field full"><label for="teacherProfileAddress">Address</label><textarea id="teacherProfileAddress" rows="3" maxlength="300"></textarea></div>
+    <div class="field full"><button class="btn" type="submit">Save My Profile</button><p class="help" id="teacherProfileStatus" role="status" aria-live="polite"></p></div>
+  </form></div>
+</section>
+
 <!-- SETTINGS -->
 <section class="pages" id="settings">
   <div class="page-intro"><h1>School Settings & Administrator Account</h1><p>Manage workspace preferences and review the access attached to your administrator account.</p></div>
+  <div class="panel" id="administratorProfilePanel">
+    <div class="panel-heading"><h3>Administrator Profile & Photograph</h3><span class="pill">Owner account</span></div>
+    <div class="form-grid"><div class="field"><div id="adminProfilePhotoPreview" class="photo-preview-box"><span>👤</span><strong>No photograph uploaded</strong></div><label for="adminProfilePhotoFile">Choose photograph (JPG, PNG or WebP; max 5MB)</label><input id="adminProfilePhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button class="btn light" id="uploadAdminOwnPhoto" type="button">Upload / Change Photograph</button></div>
+      <form id="adminProfileForm" class="field"><label for="adminProfilePhone">Phone</label><input id="adminProfilePhone" maxlength="30"><label for="adminProfileQualification">Qualification / Position</label><input id="adminProfileQualification" maxlength="160"><label for="adminProfileAddress">Address</label><textarea id="adminProfileAddress" rows="3" maxlength="300"></textarea><button class="btn" type="submit">Save Profile Details</button><p class="help" id="adminProfileStatus" role="status" aria-live="polite"></p></form>
+    </div>
+    <p class="help">Your dashboard owner name remains ABDULSALAM DAUD. You can update your contact details and photograph here.</p>
+  </div>
   <div class="panel">
     <div class="panel-heading"><h3>Verified School Identity</h3><span class="pill">Server verified</span></div>
     <div class="form-grid">
