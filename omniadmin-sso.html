@@ -15,4 +15,5 @@ try{
  status.textContent="Authorisation successful. Opening the existing SuperAdmin dashboard…"; detail.textContent="Your existing EDUNEXA role and active-status checks remain in force.";
  location.replace("/super-admin.html");
 }catch(error){status.textContent="Secure sign-in could not be completed.";detail.textContent=error.message||"Return to OMNIADMIN and request a new sign-in ticket.";}
-</script></body></html>
+</script>  <script src="./edunexa-global.js" defer></script>
+</body></html>
