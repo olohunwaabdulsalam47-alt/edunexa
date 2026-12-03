@@ -778,6 +778,16 @@ export default async function handler(req, res) {
         result = await dashboardOverview(actor, schoolId); break;
       case "school.preferences.get":
         result = await getDashboardPreferences(actor, schoolId); break;
+      case "profile.get":
+        result = await getOwnProfile(actor, schoolId); break;
+      case "profile.update":
+        result = await updateOwnProfile(actor, schoolId, body, app); break;
+      case "profile.photo.uploadUrl":
+        result = await issueProfilePhotoUpload(actor, schoolId, body); break;
+      case "profile.photo.save":
+        result = await saveProfilePhoto(actor, schoolId, body); break;
+      case "teacher.profile.update":
+        result = await updateTeacherProfileByAdmin(actor, schoolId, body, app); break;
       case "school.preferences.save":
         result = await saveDashboardPreferences(actor, schoolId, body); break;
       case "students.history":
