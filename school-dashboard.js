@@ -152,12 +152,14 @@ onAuthStateChanged(auth,async user=>{
   try{
     const token=await user.getIdTokenResult(true);
     const isTeacher=token.claims.edunexaRole==="teacher";
-    currentRole=isTeacher?"teacher":"administrator";
-    if(isTeacher){
+    const isStaff=token.claims.edunexaRole==="staff";
+    currentRole=isTeacher?"teacher":isStaff?"staff":"administrator";
+    if(isTeacher||isStaff){
       teacherClasses=Array.isArray(token.claims.assignedClasses)?token.claims.assignedClasses:[];
-      document.querySelector(".profile-info strong").textContent=token.claims.teacherName||user.displayName||"Teacher";
-      document.querySelector(".profile-info small").textContent=token.claims.teacherId||"Authorized Teacher";
-      document.querySelector(".avatar").textContent="T";
+      if(isStaff){const sp=await api("staff.profile.get");teacherClasses=Array.isArray(sp.assignedClasses)?sp.assignedClasses:[];}
+      document.querySelector(".profile-info strong").textContent=(isStaff?token.claims.staffName:token.claims.teacherName)||user.displayName||(isStaff?"Staff":"Teacher");
+      document.querySelector(".profile-info small").textContent=(isStaff?token.claims.staffId:token.claims.teacherId)||(isStaff?"Authorized Staff":"Authorized Teacher");
+      document.querySelector(".avatar").textContent=isStaff?"S":"T";
       document.querySelectorAll(".nav-link").forEach(b=>{if(!["dashboard","attendance","register","profile"].includes(b.dataset.page))b.hidden=true;});
       document.querySelectorAll("[data-go]").forEach(b=>{if(!["attendance","register"].includes(b.dataset.go))b.hidden=true;});
       const classInput=$("className");
@@ -168,10 +170,12 @@ onAuthStateChanged(auth,async user=>{
         classInput.replaceWith(classSelect);
         const intro=document.querySelector("#register .page-intro p");
         if(intro)intro.textContent="Register a new student in one of your assigned classes. EDUNEXA will generate the Student ID securely.";
+        const profileHeading=document.querySelector("#profile .page-intro h1");if(profileHeading)profileHeading.textContent=isStaff?"My Staff Profile":"My Teacher Profile";
+        const identityLabel=document.querySelector('label[for="teacherProfileIdentity"]');if(identityLabel)identityLabel.textContent=isStaff?"Email / Staff ID":"Email / Teacher ID";
       }
       const registerLink=document.querySelector('[data-page="register"]');
       if(registerLink)registerLink.hidden=false;
-      if($("teacherProfileNav"))$("teacherProfileNav").hidden=false;
+      if($("teacherProfileNav")){$("teacherProfileNav").hidden=false;$("teacherProfileNav").innerHTML='<span class="nav-icon">👤</span> My Profile';}
       if($("teacherCreatePanel"))$("teacherCreatePanel").hidden=true;
       if($("administratorProfilePanel"))$("administratorProfilePanel").hidden=true;
       document.querySelectorAll("#settings > .panel").forEach(p=>{if(p.id!=="administratorProfilePanel")p.hidden=true;});
@@ -182,7 +186,7 @@ onAuthStateChanged(auth,async user=>{
       if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=false;
       if($("attendanceApprovalPanel"))$("attendanceApprovalPanel").hidden=true;
       $("approveAttendance").hidden=true;
-      notice("Teacher account verified. Loading students in your assigned classes…");
+      notice((isStaff?"Staff":"Teacher")+" account verified. Loading students in your assigned classes…");
     }else{
       const s=await withTimeout(getDoc(doc(db,"schools",user.uid)),15000,"Firebase school-record check timed out. Check your connection and try signing in again.");
       const school=s.exists()?s.data():null;
@@ -200,7 +204,7 @@ onAuthStateChanged(auth,async user=>{
     }
     await withTimeout(loadStudents(),20000,"Your account is valid, but loading student records timed out. Please refresh and try again.");
     if(currentRole==="administrator"){await loadTeachers().catch(()=>{});await loadStaff().catch(()=>{});await loadPendingAttendance().catch(e=>{$("pendingAttendanceTable").innerHTML="<tr><td colspan=\"5\" class=\"empty\">Could not load pending attendance: "+esc(e.message)+"</td></tr>";});await loadOverview().catch(e=>{$("overviewNote").textContent=e.message;});notice("CONNECTED — Administrator verified. You can review and approve teacher-submitted attendance.");}
-    else {notice("CONNECTED — Teacher verified. Attendance is limited to your assigned classes.");showPage("attendance");}
+    else {notice("CONNECTED — "+(currentRole==="staff"?"Staff":"Teacher")+" verified. Attendance and student registration are limited to your assigned classes.");showPage("attendance");}
   }catch(err){
     notice("Secure workspace error: "+(err&&err.message?err.message:"An unexpected verification error occurred."),true);
   }
