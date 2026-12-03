@@ -138,7 +138,7 @@ async function listStudents(actor, schoolId, body) {
 async function listTeachers(actor, schoolId) {
   const snap = await actor.db.collection("teachers").where("schoolId", "==", schoolId).limit(300).get();
   return snap.docs.map(d => { const t=d.data(); return { id:d.id, teacherId:t.teacherId||"", name:t.name||"", profilePhotoPath:t.profilePhotoPath||"",
-    assignedClasses:Array.isArray(t.assignedClasses)?t.assignedClasses:[], active:t.active===true }; });
+    assignedClasses:Array.isArray(t.assignedClasses)?t.assignedClasses:[], phone:t.phone||"",address:t.address||"",qualification:t.qualification||"", active:t.active===true }; });
 }
 async function createTeacher(actor, schoolId, body, app) {
   if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can create teacher accounts.");
@@ -647,6 +647,21 @@ function profilePhotoUrl(publicId) {
     resource_type:"image", type:"authenticated", expires_at:Math.floor(Date.now()/1000)+300
   });
 }
+
+async function updateTeacherProfileByAdmin(actor,schoolId,body,app) {
+  if(actor.role!=="administrator"&&!actor.platformAdmin) fail(403,"Only the school administrator can manage teacher profiles.");
+  const targetUid=requireText(body.targetUid,"Teacher account",128),ref=actor.db.doc("teachers/"+targetUid),snap=await ref.get();
+  if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Teacher not found in this school.");
+  const before=snap.data(),name=requireText(body.name,"Teacher name",120);
+  const phone=cleanString(body.phone,30),address=cleanString(body.address,300),qualification=cleanString(body.qualification,160);
+  await ref.update({name,phone,address,qualification,updatedAt:admin.firestore.FieldValue.serverTimestamp(),profileUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
+  const user=await app.auth().getUser(targetUid);
+  await app.auth().updateUser(targetUid,{displayName:name});
+  await app.auth().setCustomUserClaims(targetUid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:before.teacherId,teacherName:name,assignedClasses:before.assignedClasses||[]});
+  await audit(actor,schoolId,"teacher.profile_updated",targetUid);
+  return {saved:true,name};
+}
+
 async function getOwnProfile(actor, schoolId) {
   let data={}, photoPath="";
   if (actor.role === "administrator") {
