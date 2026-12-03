@@ -469,8 +469,8 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
     </form>
     <hr>
     <div class="form-grid">
-      <div class="field full"><div id="studentPhotoPreview" aria-live="polite"></div></div><div class="field"><label for="studentPhotoFile">Student Photograph (JPG, PNG, WebP; max 5MB)</label><input id="studentPhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button class="btn light small" id="uploadStudentPhoto" type="button">Upload Photograph</button></div>
-      <div class="field"><label for="studentDocumentFile">Student Document (PDF, image or Word; max 10MB)</label><input id="studentDocumentFile" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"><input id="studentDocumentLabel" placeholder="Document title (e.g. Birth Certificate)"><button class="btn light small" id="uploadStudentDocument" type="button">Upload Document</button></div>
+      <div class="field full"><div id="studentPhotoPreview" aria-live="polite"></div></div><div class="field"><label for="studentPhotoFile">Student Photograph (JPG, PNG, WebP; max 5MB)</label><input id="studentPhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button class="btn light small" id="uploadStudentPhoto" type="button" onclick="window.edunexaUploadStudentFile('photo')">Upload Photograph</button></div>
+      <div class="field"><label for="studentDocumentFile">Student Document (PDF, image or Word; max 10MB)</label><input id="studentDocumentFile" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"><input id="studentDocumentLabel" placeholder="Document title (e.g. Birth Certificate)"><button class="btn light small" id="uploadStudentDocument" type="button" onclick="window.edunexaUploadStudentFile('document')">Upload Document</button></div>
     </div>
     <div class="field"><h3>Student Documents</h3><div id="studentFilesList" class="help">Loading documents…</div></div>
     <div class="field"><h3>Student History</h3><div id="studentHistoryList" class="help">Loading history…</div></div>
@@ -571,7 +571,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 </main>
 </div>
 
-<script type="module" src="./school-dashboard.js?v=20261203a"></script>
+<script type="module" src="./school-dashboard.js?v=20261203b"></script>
 <script src="./app-install.js" defer></script>
 </body>
 </html>
