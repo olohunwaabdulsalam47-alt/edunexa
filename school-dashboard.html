@@ -537,8 +537,8 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 
 <!-- STAFF MANAGEMENT -->
 <section class="pages" id="staff">
-  <div class="page-intro"><h1>Teachers & Other Staff</h1><p>Manage employee accounts, employment records, assignments, attendance and leave.</p></div>
-  <div class="panel"><div class="panel-heading"><h3>Create Staff Account</h3><span class="pill">Individual login</span></div>
+  <div class="page-intro"><h1>Teachers & Other Staff</h1></div>
+  <div class="panel"><div class="panel-heading"><h3>Create Staff Account</h3></div>
     <form id="staffForm" class="form-grid">
       <div class="field"><label for="staffNameInput">Full name</label><input id="staffNameInput" required maxlength="120"></div>
       <div class="field"><label for="staffCategoryInput">Staff category</label><select id="staffCategoryInput"><option>TEACHER</option><option>Accountant / Bursar</option><option>Secretary</option><option>Librarian</option><option>Security Officer</option><option>Cleaner</option><option>Driver</option><option>Cook</option><option>Receptionist</option><option>Nurse</option><option>Storekeeper</option><option>Electrician</option><option>Plumber</option><option>Gardener</option><option>Other</option></select></div>
@@ -554,19 +554,19 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
       <div class="field full"><button class="btn" type="submit">Create Staff Login</button><p class="help" id="staffCreateStatus" role="status"></p></div>
     </form>
   </div>
-  <div class="panel"><div class="panel-heading"><h3>Bulk Staff Registration</h3></div>
-    <p class="help">Paste one JSON array of staff records. Each record needs name, category and temporaryPassword. Optional fields: jobTitle, phone, qualification, employmentDate (YYYY-MM-DD), employmentType, duties, assignedClasses and assignedSubjects.</p>
-    <textarea id="bulkStaffJson" rows="5" style="width:100%;padding:12px;border:1px solid #d9e2da;border-radius:8px" placeholder='[{"name":"Staff Name","category":"Secretary","temporaryPassword":"ChangeMe123"}]'></textarea>
+  <details class="panel"><summary style="cursor:pointer;font-weight:700">Bulk Staff Registration</summary>
+    <p class="help">Register several staff accounts together using a JSON list.</p>
+    <textarea id="bulkStaffJson" rows="4" style="width:100%;padding:12px;border:1px solid #d9e2da;border-radius:8px" placeholder='[{"name":"Staff Name","category":"Secretary","temporaryPassword":"ChangeMe123"}]'></textarea>
     <div class="form-actions"><button class="btn" id="bulkStaffSubmit" type="button">Register Staff List</button></div><p class="help" id="bulkStaffStatus" role="status"></p>
-  </div>
-  <div class="panel"><div class="panel-heading"><h3>Registered Other Staff</h3><button class="btn light small" id="refreshStaff" type="button">Refresh</button></div>
+  </details>
+  <div class="panel"><div class="panel-heading"><h3>Staff Directory</h3><button class="btn light small" id="refreshStaff" type="button">Refresh</button></div>
     <div class="table-wrap"><table><thead><tr><th>Staff ID</th><th>Name / Position</th><th>Employment</th><th>Assignments</th><th>Status</th><th>Action</th></tr></thead><tbody id="staffTable"><tr><td colspan="6" class="empty">Staff records will appear here.</td></tr></tbody></table></div>
   </div>
+    <div class="panel"><div class="panel-heading"><h3>Pending Leave Requests</h3><button class="btn light small" id="refreshLeaveRequests" type="button">Refresh</button></div><div id="adminLeaveList"><p class="empty">Leave requests will appear here.</p></div></div>
   <div class="panel"><div class="panel-heading"><h3>Staff Attendance</h3><button class="btn light small" id="refreshStaffAttendance" type="button">Refresh</button></div>
     <div class="field"><label for="staffAttendanceDate">Attendance date</label><input id="staffAttendanceDate" type="date"></div>
     <div class="table-wrap"><table><thead><tr><th>Staff</th><th>Staff ID</th><th>Date</th><th>Check-in</th><th>Check-out</th></tr></thead><tbody id="staffAttendanceTable"><tr><td colspan="5" class="empty">Attendance records will appear here.</td></tr></tbody></table></div>
   </div>
-  <div class="panel"><div class="panel-heading"><h3>Leave Requests</h3><button class="btn light small" id="refreshLeaveRequests" type="button">Refresh</button></div><div id="adminLeaveList"><p class="empty">Leave requests will appear here.</p></div></div>
 </section>
 
 <!-- TEACHER PROFILE -->
@@ -639,7 +639,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 </main>
 </div>
 
-<script type="module" src="./school-dashboard.js?v=20261203p"></script>
+<script type="module" src="./school-dashboard.js?v=20261203q"></script>
 <script src="./app-install.js" defer></script>
   <script src="./edunexa-global.js" defer></script>
 </body>
