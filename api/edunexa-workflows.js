@@ -137,7 +137,7 @@ async function listStudents(actor, schoolId, body) {
 }
 async function listTeachers(actor, schoolId) {
   const snap = await actor.db.collection("teachers").where("schoolId", "==", schoolId).limit(300).get();
-  return snap.docs.map(d => { const t=d.data(); return { id:d.id, teacherId:t.teacherId||"", name:t.name||"",
+  return snap.docs.map(d => { const t=d.data(); return { id:d.id, teacherId:t.teacherId||"", name:t.name||"", profilePhotoPath:t.profilePhotoPath||"",
     assignedClasses:Array.isArray(t.assignedClasses)?t.assignedClasses:[], active:t.active===true }; });
 }
 async function createTeacher(actor, schoolId, body, app) {
@@ -639,6 +639,87 @@ async function getDashboardPreferences(actor, schoolId) {
     preferences: school.dashboardPreferences || {}
   };
 }
+
+function profilePhotoUrl(publicId) {
+  if (!publicId) return "";
+  const { apiSecret } = configureCloudinary();
+  return cloudinary.utils.private_download_url(publicId, "jpg", {
+    resource_type:"image", type:"authenticated", expires_at:Math.floor(Date.now()/1000)+300
+  });
+}
+async function getOwnProfile(actor, schoolId) {
+  let data={}, photoPath="";
+  if (actor.role === "administrator") {
+    const snap=await actor.db.doc("schools/"+schoolId).get(), school=snap.data()||{};
+    data=school.adminProfile||{}; photoPath=data.photoPath||"";
+    return {role:actor.role,name:"ABDULSALAM DAUD",email:actor.email||"",phone:data.phone||"",address:data.address||"",qualification:data.qualification||"",photoUrl:photoPath?profilePhotoUrl(photoPath):"",photoPath};
+  }
+  if (actor.role === "teacher") {
+    const snap=await actor.db.doc("teachers/"+actor.uid).get();
+    if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Teacher profile not found.");
+    data=snap.data();photoPath=data.profilePhotoPath||"";
+    return {role:actor.role,name:data.name||actor.teacherName||"",email:actor.email||"",phone:data.phone||"",address:data.address||"",qualification:data.qualification||"",photoUrl:photoPath?profilePhotoUrl(photoPath):"",photoPath};
+  }
+  fail(403,"This account cannot manage a school profile.");
+}
+async function updateOwnProfile(actor, schoolId, body, app) {
+  const phone=cleanString(body.phone,30),address=cleanString(body.address,300),qualification=cleanString(body.qualification,160);
+  const updates={phone,address,qualification,profileUpdatedAt:admin.firestore.FieldValue.serverTimestamp()};
+  if(actor.role==="administrator"){
+    await actor.db.doc("schools/"+schoolId).set({adminProfile:{phone,address,qualification,updatedAt:admin.firestore.FieldValue.serverTimestamp()}},{merge:true});
+  } else if(actor.role==="teacher"){
+    const name=requireText(body.name,"Full name",120);
+    const ref=actor.db.doc("teachers/"+actor.uid),snap=await ref.get();
+    if(!snap.exists||snap.data().schoolId!==schoolId||snap.data().active!==true) fail(403,"Your teacher profile is not active.");
+    await ref.update({...updates,name,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
+    const user=await app.auth().getUser(actor.uid);
+    await app.auth().updateUser(actor.uid,{displayName:name});
+    await app.auth().setCustomUserClaims(actor.uid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:actor.teacherId,teacherName:name,assignedClasses:actor.assignedClasses});
+  } else fail(403,"This account cannot edit a school profile.");
+  await audit(actor,schoolId,"profile.updated",actor.uid);
+  return {saved:true};
+}
+async function issueProfilePhotoUpload(actor, schoolId, body) {
+  const targetUid=actor.role==="administrator" ? cleanString(body.targetUid,128)||actor.uid : actor.uid;
+  if(actor.role!=="administrator"&&actor.role!=="teacher") fail(403,"Only school administrators and teachers can upload profile photographs.");
+  let folder="";
+  if(targetUid===actor.uid && actor.role==="administrator") folder="admin";
+  else if(targetUid===actor.uid && actor.role==="teacher") folder="teachers";
+  else {
+    if(actor.role!=="administrator") fail(403,"Teachers may upload only their own photograph.");
+    const target=await actor.db.doc("teachers/"+targetUid).get();
+    if(!target.exists||target.data().schoolId!==schoolId) fail(404,"Teacher not found in this school.");
+    folder="teachers";
+  }
+  const fileName=requireText(body.fileName,"File name",180);
+  const contentType=cleanString(body.contentType,100).toLowerCase();
+  if(!["image/jpeg","image/png","image/webp"].includes(contentType)) fail(400,"Use a JPG, PNG or WebP photograph.");
+  const size=Number(body.size);
+  if(!Number.isFinite(size)||size<1||size>5*1024*1024) fail(400,"Profile photographs must be 5MB or smaller.");
+  const {cloudName,apiKey,apiSecret}=configureCloudinary();
+  const publicId="edunexa/schools/"+schoolId+"/profiles/"+folder+"/"+targetUid+"/"+crypto.randomUUID();
+  const timestamp=Math.floor(Date.now()/1000),signedParams={public_id:publicId,timestamp,type:"authenticated"};
+  return {cloudName,apiKey,timestamp,signature:cloudinary.utils.api_sign_request(signedParams,apiSecret),publicId,resourceType:"image",deliveryType:"authenticated",targetUid,maxBytes:5*1024*1024};
+}
+async function saveProfilePhoto(actor, schoolId, body) {
+  const targetUid=actor.role==="administrator"?cleanString(body.targetUid,128)||actor.uid:actor.uid;
+  const publicId=requireText(body.publicId,"Uploaded photograph ID",500);
+  const expected="edunexa/schools/"+schoolId+"/profiles/"+(targetUid===actor.uid?(actor.role==="administrator"?"admin":"teachers"):"teachers")+"/"+targetUid+"/";
+  if(!publicId.startsWith(expected)||cleanString(body.resourceType,20)!=="image"||cleanString(body.deliveryType,20)!=="authenticated") fail(403,"Photograph does not match the authorized profile.");
+  if(actor.role==="teacher"&&targetUid!==actor.uid) fail(403,"Teachers may change only their own photograph.");
+  if(actor.role==="administrator"&&targetUid!==actor.uid){
+    const target=await actor.db.doc("teachers/"+targetUid).get();
+    if(!target.exists||target.data().schoolId!==schoolId) fail(404,"Teacher not found in this school.");
+  }
+  if(actor.role==="administrator"&&targetUid===actor.uid){
+    await actor.db.doc("schools/"+schoolId).set({adminProfile:{photoPath:publicId,photoUpdatedAt:admin.firestore.FieldValue.serverTimestamp()}},{merge:true});
+  } else {
+    await actor.db.doc("teachers/"+targetUid).update({profilePhotoPath:publicId,photoUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
+  }
+  await audit(actor,schoolId,"profile.photo_updated",targetUid);
+  return {saved:true,photoUrl:profilePhotoUrl(publicId)};
+}
+
 async function saveDashboardPreferences(actor, schoolId, body) {
   if (actor.role !== "administrator") fail(403, "Only the school administrator can change school preferences.");
   const academicSession = requireText(body.academicSession, "Academic session", 20);
