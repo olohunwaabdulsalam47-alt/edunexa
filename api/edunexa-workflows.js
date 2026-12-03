@@ -808,7 +808,7 @@ async function updateStaff(actor,schoolId,body,app){
     employmentDate:validateDate(body.employmentDate,"Employment date"),employmentType:cleanString(body.employmentType,40)||"Full-time",
     duties:cleanString(body.duties,1000),assignedClasses,assignedSubjects,
     active:body.active===false?false:true,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
-  const u=await app.auth().getUser(uid);await app.auth().updateUser(uid,{displayName:name});
+  const u=await app.auth().getUser(uid);await app.auth().updateUser(uid,{displayName:name,disabled:body.active===false});
   await app.auth().setCustomUserClaims(uid,{...(u.customClaims||{}),edunexaRole:"staff",schoolId,staffId:old.staffId,staffName:name,staffCategory:category});
   await audit(actor,schoolId,"staff.updated",uid);return {saved:true,name};
 }
@@ -822,7 +822,7 @@ async function staffProfile(actor,schoolId){
 }
 async function staffAttendance(actor,schoolId,body){
   if(!["staff","teacher"].includes(actor.role))fail(403,"Only staff members and teachers can record their own attendance.");
-  const date=cleanString(body.date,10)||new Date().toISOString().slice(0,10);
+  const date=cleanString(body.date,10)||new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Lagos",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))fail(400,"Attendance date must use YYYY-MM-DD.");
   const ref=actor.db.doc("staffAttendance/"+schoolId+"_"+actor.uid+"_"+date);
   const snap=await ref.get(),old=snap.exists?snap.data():{};
