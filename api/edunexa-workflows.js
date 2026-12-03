@@ -141,7 +141,7 @@ async function listTeachers(actor, schoolId) {
   const snap = await actor.db.collection("teachers").where("schoolId", "==", schoolId).limit(300).get();
   return snap.docs.map(d => { const t=d.data(); return { id:d.id, teacherId:t.teacherId||"", name:t.name||"",
     photoUrl:t.profilePhotoPath?profilePhotoUrl(t.profilePhotoPath):"",
-    assignedClasses:Array.isArray(t.assignedClasses)?t.assignedClasses:[], assignedSubjects:Array.isArray(t.assignedSubjects)?t.assignedSubjects:[], phone:t.phone||"",address:t.address||"",qualification:t.qualification||"", active:t.active===true }; });
+    assignedClasses:Array.isArray(t.assignedClasses)?t.assignedClasses:[], assignedSubjects:Array.isArray(t.assignedSubjects)?t.assignedSubjects:[], phone:t.phone||"",address:t.address||"",qualification:t.qualification||"",employmentDate:t.employmentDate||"",employmentType:t.employmentType||"Full-time",duties:t.duties||"", active:t.active===true }; });
 }
 async function createTeacher(actor, schoolId, body, app) {
   if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can create teacher accounts.");
@@ -163,7 +163,7 @@ async function createTeacher(actor, schoolId, body, app) {
   try {
     await app.auth().setCustomUserClaims(user.uid, { edunexaRole:"teacher", schoolId, teacherId, teacherName:name, assignedClasses });
     await actor.db.doc("teachers/" + user.uid).create({
-      schoolId, teacherId, name, assignedClasses, assignedSubjects, active:true, authUid:user.uid,
+      schoolId, teacherId, name, assignedClasses, assignedSubjects, employmentDate:validateDate(body.employmentDate,"Employment date"), employmentType:cleanString(body.employmentType,40)||"Full-time", duties:cleanString(body.duties,1000), active:true, authUid:user.uid,
       createdBy:actor.uid, createdAt:admin.firestore.FieldValue.serverTimestamp(),
       updatedAt:admin.firestore.FieldValue.serverTimestamp()
     });
@@ -658,9 +658,10 @@ async function updateTeacherProfileByAdmin(actor,schoolId,body,app) {
   if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Teacher not found in this school.");
   const before=snap.data(),name=requireText(body.name,"Teacher name",120);
   const phone=cleanString(body.phone,30),address=cleanString(body.address,300),qualification=cleanString(body.qualification,160);
+  const employmentDate=validateDate(body.employmentDate,"Employment date"),employmentType=cleanString(body.employmentType,40)||before.employmentType||"Full-time",duties=cleanString(body.duties,1000);
   const assignedClasses=Array.isArray(body.assignedClasses)?[...new Set(body.assignedClasses.map(v=>cleanString(v,80)).filter(Boolean))].slice(0,30):(before.assignedClasses||[]);
   const assignedSubjects=Array.isArray(body.assignedSubjects)?[...new Set(body.assignedSubjects.map(v=>cleanString(v,80)).filter(Boolean))].slice(0,50):(before.assignedSubjects||[]);
-  await ref.update({name,phone,address,qualification,assignedClasses,assignedSubjects,updatedAt:admin.firestore.FieldValue.serverTimestamp(),profileUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
+  await ref.update({name,phone,address,qualification,employmentDate,employmentType,duties,assignedClasses,assignedSubjects,updatedAt:admin.firestore.FieldValue.serverTimestamp(),profileUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
   const user=await app.auth().getUser(targetUid);
   await app.auth().updateUser(targetUid,{displayName:name});
   await app.auth().setCustomUserClaims(targetUid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:before.teacherId,teacherName:name,assignedClasses,assignedSubjects});
