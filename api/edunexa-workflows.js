@@ -119,14 +119,16 @@ function requireText(value, label, max = 120) {
 async function listStudents(actor, schoolId, body) {
   const limit = Math.min(Math.max(Number(body.limit)||1000,1),1000);
   const snap = await actor.db.collection("students").where("schoolId","==",schoolId).limit(limit).get();
-  let rows = snap.docs.map(doc => {
+  let rows = await Promise.all(snap.docs.map(async doc => {
     const d=doc.data();
     return { id:doc.id, studentId:d.studentId||"", name:d.name||"", className:d.className||"",
       status:d.status||"active", gender:d.gender||"", campusId:d.campusId||"",
       admissionNumber:d.admissionNumber||"", dateOfBirth:d.dateOfBirth||"",
       academicSession:d.academicSession||"", phone:d.phone||"", address:d.address||"",
-      guardian:d.guardian||{}, photoPath:d.photoPath||"", createdAt:d.createdAt?.toDate?.().toISOString?.()||"" };
-  }).filter(student=>actor.role!=="teacher"||actor.assignedClasses.includes(student.className));
+      guardian:d.guardian||{}, photoUrl:d.photoPath?profilePhotoUrl(d.photoPath):"",
+      createdAt:d.createdAt?.toDate?.().toISOString?.()||"" };
+  }));
+  rows=rows.filter(student=>actor.role!=="teacher"||actor.assignedClasses.includes(student.className));
   const q=normalizeKey(body.search);
   if(q) rows=rows.filter(x=>[x.studentId,x.name,x.className,x.status,x.admissionNumber,x.academicSession,x.phone,x.guardian.name,x.guardian.phone].some(v=>normalizeKey(v).includes(q)));
   for(const key of ["className","status","academicSession","campusId"]) {
