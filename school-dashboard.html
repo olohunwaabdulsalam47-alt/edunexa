@@ -515,13 +515,16 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
       <div class="field"><label for="teacherName">Teacher full name</label><input id="teacherName" maxlength="120" required></div>
       <div class="field"><label for="teacherClasses">Assigned classes (separate with commas)</label><input id="teacherClasses" placeholder="e.g. Primary 4, Primary 5" maxlength="500" required></div>
       <div class="field"><label for="teacherSubjects">Assigned subjects (separate with commas)</label><input id="teacherSubjects" placeholder="e.g. Mathematics, English" maxlength="500"></div>
+      <div class="field"><label for="teacherEmploymentDate">Employment date</label><input id="teacherEmploymentDate" type="date"></div>
+      <div class="field"><label for="teacherEmploymentType">Employment type</label><select id="teacherEmploymentType"><option>Full-time</option><option>Part-time</option><option>Contract</option><option>Temporary</option></select></div>
+      <div class="field full"><label for="teacherDuties">Employment duties / notes</label><textarea id="teacherDuties" rows="2" maxlength="1000"></textarea></div>
       <div class="field full"><label for="teacherTempPassword">Temporary password (at least 10 characters)</label><input id="teacherTempPassword" type="password" minlength="10" autocomplete="new-password" required></div>
       <div class="field full"><button class="btn" type="submit">Create Teacher Account</button></div>
     </form>
     <p class="help">A unique Teacher ID will be generated. Give the Teacher ID and temporary password directly to the teacher through a secure channel.</p>
   </div>
   <div class="panel"><div class="panel-heading"><h3>Registered Teachers</h3><button class="btn light small" id="refreshTeachers" type="button">Refresh</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Teacher ID</th><th>Teacher</th><th>Assigned Classes</th><th>Assigned Subjects</th><th>Status</th><th>Photograph</th></tr></thead><tbody id="teachersTable"><tr><td colspan="6" class="empty">Teacher accounts will appear here.</td></tr></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Teacher ID</th><th>Teacher</th><th>Assigned Classes</th><th>Assigned Subjects</th><th>Employment</th><th>Status</th><th>Photograph</th></tr></thead><tbody id="teachersTable"><tr><td colspan="7" class="empty">Teacher accounts will appear here.</td></tr></tbody></table></div>
   </div>
 </section>
 
@@ -629,7 +632,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 </main>
 </div>
 
-<script type="module" src="./school-dashboard.js?v=20261203g"></script>
+<script type="module" src="./school-dashboard.js?v=20261203h"></script>
 <script src="./app-install.js" defer></script>
   <script src="./edunexa-global.js" defer></script>
 </body>
