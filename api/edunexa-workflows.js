@@ -301,6 +301,27 @@ async function issueStudentUploadUrl(actor, schoolId, body, app) {
   if (!Number.isFinite(size) || size < 1 || size > maxBytes) fail(400, "File size exceeds the allowed limit.");
   const bucketName = cleanString(process.env.EDUNEXA_STORAGE_BUCKET, 180) || (PROJECT_ID + ".firebasestorage.app");
   const bucket = getStorage(app).bucket(bucketName);
+  // Preserve existing bucket CORS rules and add the EDUNEXA production origin
+  // for browser-based signed PUT uploads. This does not alter Firebase rules
+  // or any student records.
+  const allowedOrigin = "https://edunexa-zeta-ten.vercel.app";
+  const [bucketMetadata] = await bucket.getMetadata();
+  const corsRules = Array.isArray(bucketMetadata.cors) ? bucketMetadata.cors : [];
+  const hasUploadCors = corsRules.some(rule =>
+    Array.isArray(rule.origin) && rule.origin.includes(allowedOrigin) &&
+    Array.isArray(rule.method) && rule.method.includes("PUT")
+  );
+  if (!hasUploadCors) {
+    await bucket.setCorsConfiguration([
+      ...corsRules,
+      {
+        origin: [allowedOrigin],
+        method: ["GET", "HEAD", "PUT"],
+        responseHeader: ["Content-Type", "Authorization", "x-goog-resumable"],
+        maxAgeSeconds: 3600
+      }
+    ]);
+  }
   const fileId = crypto.randomUUID();
   const objectPath = "schools/" + schoolId + "/students/" + id + "/" + (isPhoto ? "photo/" : "documents/") + fileId + "-" + name;
   const file = bucket.file(objectPath);
