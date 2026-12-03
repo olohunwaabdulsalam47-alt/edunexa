@@ -16,7 +16,7 @@ function showPage(id){if(["teacher","staff"].includes(currentRole)&&!["dashboard
 document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.page)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();showPage(b.dataset.go);}));$("menuBtn").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
 $("todayDate").textContent=new Date().toLocaleDateString("en-NG",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 function stats(){$("totalStudents").textContent=students.length;$("totalIds").textContent=students.filter(s=>s.studentId).length;$("totalClasses").textContent=new Set(students.map(s=>s.className).filter(Boolean)).size;}
-function renderDashboard(){stats();const rows=students.slice(0,5);$("recentStudents").innerHTML=rows.length?rows.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${esc(s.academicSession||"—")}</td></tr>`).join(""):'<tr><td colspan="4" class="empty">No students registered yet.</td></tr>';}
+function renderDashboard(){stats();const rows=students.slice(0,5);$("recentStudents").innerHTML=rows.length?rows.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${esc(s.academicSession||"Not recorded")}</td></tr>`).join(""):'<tr><td colspan="4" class="empty">No students registered yet.</td></tr>';}
 function friendlyAction(value){return String(value||"School activity").replace(/[._]/g," ").replace(/\b\w/g,m=>m.toUpperCase());}
 let overviewRequest=null;
 function setDashboardText(id,value){
@@ -37,6 +37,7 @@ function loadOverview(){
    if(connection)connection.title="Secure dashboard API responded successfully. Attendance approval workflows are available.";
    setDashboardText("activeStudents",Number.isFinite(d.students.active)?d.students.active:"—");
    setDashboardText("inactiveStudents",Number.isFinite(d.students.inactive)?d.students.inactive:"—");
+   setDashboardText("otherStudents",Number.isFinite(d.students.other)?d.students.other:"—");
    setDashboardText("pendingAttendanceCount",Number.isFinite(d.attendanceAwaitingApproval)?d.attendanceAwaitingApproval:"—");
    const activity=$("recentActivity");
    if(activity)activity.innerHTML=d.activity.length?d.activity.map(a=>'<div class="activity-item"><div class="activity-icon">•</div><div><strong>'+esc(friendlyAction(a.action))+'</strong><small>'+esc(a.actorType||"School account")+' · '+esc(a.createdAt?new Date(a.createdAt).toLocaleString("en-NG"):"Time unavailable")+'</small></div></div>').join(""):'<p class="empty">No recorded school activity yet.</p>';
