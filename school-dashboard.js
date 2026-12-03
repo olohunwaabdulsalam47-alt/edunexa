@@ -63,6 +63,21 @@ async function loadSchoolSettings(){
  $("preferenceSession").value=p.academicSession||"2026/2027";$("preferenceDateFormat").value=p.dateFormat||"DD/MM/YYYY";$("preferenceTimezone").value=p.timezone||"Africa/Lagos";
 }
 $("refreshOverview").addEventListener("click",()=>loadOverview().catch(e=>alert(e.message)));
+$("refreshFullDashboard").addEventListener("click",async()=>{
+ const button=$("refreshFullDashboard");
+ button.disabled=true;button.textContent="Refreshing…";
+ const jobs=[
+  ["student records",()=>loadStudents()],
+  ["attendance approvals",()=>loadPendingAttendance()],
+  ["staff leave requests",()=>loadAdminLeaveRequests()],
+  ["school activity",()=>loadOverview()]
+ ];
+ const results=await Promise.allSettled(jobs.map(([,run])=>run()));
+ const failed=results.map((result,index)=>result.status==="rejected"?jobs[index][0]+": "+result.reason.message:null).filter(Boolean);
+ button.disabled=false;button.textContent="↻ Refresh Dashboard";
+ if(failed.length){setDashboardText("overviewNote","Some dashboard sections could not refresh: "+failed.join(" | "));}
+ else setDashboardText("overviewNote","All dashboard sections refreshed successfully at "+new Date().toLocaleTimeString("en-NG",{timeZone:"Africa/Lagos",hour:"2-digit",minute:"2-digit"})+" WAT.");
+});
 $("schoolPreferencesForm").addEventListener("submit",async e=>{e.preventDefault();const b=$("saveSchoolPreferences");b.disabled=true;$("preferencesStatus").textContent="Saving preferences securely…";try{await api("school.preferences.save",{academicSession:$("preferenceSession").value.trim(),dateFormat:$("preferenceDateFormat").value,timezone:$("preferenceTimezone").value});$("preferencesStatus").textContent="Preferences saved successfully.";}catch(err){$("preferencesStatus").textContent=err.message;}finally{b.disabled=false;}});
 $("sendAdminPasswordReset").addEventListener("click",async()=>{if(!currentUser||!currentUser.email)return;const out=$("accountSecurityStatus");out.textContent="Requesting a secure password reset email…";try{await sendPasswordResetEmail(auth,currentUser.email);out.textContent="Password reset email requested. Check the administrator email inbox.";}catch(err){out.textContent=err.message||"Password reset could not be requested.";}});
 
