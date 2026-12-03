@@ -172,8 +172,6 @@ onAuthStateChanged(auth,async user=>{
         if(intro)intro.textContent="Register a new student in one of your assigned classes. EDUNEXA will generate the Student ID securely.";
         const profileHeading=document.querySelector("#profile .page-intro h1");if(profileHeading)profileHeading.textContent=isStaff?"My Staff Profile":"My Teacher Profile";
         const identityLabel=document.querySelector('label[for="teacherProfileIdentity"]');if(identityLabel)identityLabel.textContent=isStaff?"Email / Staff ID":"Email / Teacher ID";
-        const profileHeading=document.querySelector("#profile .page-intro h1");if(profileHeading)profileHeading.textContent=isStaff?"My Staff Profile":"My Teacher Profile";
-        const identityLabel=document.querySelector('label[for="teacherProfileIdentity"]');if(identityLabel)identityLabel.textContent=isStaff?"Email / Staff ID":"Email / Teacher ID";
       }
       const registerLink=document.querySelector('[data-page="register"]');
       if(registerLink)registerLink.hidden=false;
