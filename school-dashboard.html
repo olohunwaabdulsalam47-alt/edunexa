@@ -87,11 +87,7 @@ button {cursor:pointer}
 .menu-btn {
   display:none;border:0;background:none;font-size:24px;color:var(--green)
 }
-.avatar {
-  width:36px;height:36px;border-radius:50%;
-  display:grid;place-items:center;background:#e7f0e9;
-  color:var(--green);font-weight:bold
-}
+.avatar {width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:#e7f0e9;color:var(--green);font-weight:bold;overflow:hidden;flex-shrink:0}.avatar img{width:100%;height:100%;object-fit:cover}
 .profile-info strong {display:block;font-size:12px}
 .profile-info small {font-size:10px;color:var(--muted)}
 .content {max-width:1500px;margin:auto;padding:27px}
@@ -283,7 +279,7 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
   <button class="nav-link" data-page="classes"><span class="nav-icon">🏫</span> Classes</button>
   <button class="nav-link" data-page="teachers"><span class="nav-icon">👨‍🏫</span> Teachers</button>
 
-  <div class="school-label">ADMINISTRATION</div>
+  <button class="nav-link" data-page="profile" id="teacherProfileNav" hidden><span class="nav-icon">👤</span> My Profile</button>\n  <div class="school-label">ADMINISTRATION</div>
   <button class="nav-link" data-page="settings"><span class="nav-icon">⚙️</span> School Settings</button>
 
   <div class="sidebar-bottom">
@@ -522,7 +518,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
     <p class="help">A unique Teacher ID will be generated. Give the Teacher ID and temporary password directly to the teacher through a secure channel.</p>
   </div>
   <div class="panel"><div class="panel-heading"><h3>Registered Teachers</h3><button class="btn light small" id="refreshTeachers" type="button">Refresh</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Teacher ID</th><th>Name</th><th>Assigned Classes</th><th>Status</th></tr></thead><tbody id="teachersTable"><tr><td colspan="4" class="empty">Teacher accounts will appear here.</td></tr></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Teacher ID</th><th>Teacher</th><th>Assigned Classes</th><th>Status</th><th>Photograph</th></tr></thead><tbody id="teachersTable"><tr><td colspan="5" class="empty">Teacher accounts will appear here.</td></tr></tbody></table></div>
   </div>
 </section>
 
