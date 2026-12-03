@@ -21,7 +21,7 @@ import crypto from "node:crypto";
 const PROJECT_ID = "edunexa-35d82";
 const PLATFORM_ADMIN_UID = "Dh3c7nXrmlVrZ9livLIgHNIGHYq2";
 const PLATFORM_ADMIN_EMAIL = "olohunwaabdulsalam47@gmail.com";
-const STUDENT_STATUSES = new Set(["active", "inactive", "suspended", "completed", "withdrawn"]);
+const STUDENT_STATUSES = new Set(["active", "inactive", "suspended", "completed", "withdrawn", "transferred_out"]);
 const ATTENDANCE_STATUSES = new Set(["present", "absent", "late", "excused", "left_early"]);
 
 function getApp() {
@@ -264,10 +264,9 @@ async function transitionStudent(actor, schoolId, body) {
   } else if (action === "transfer_out") {
     const destinationSchool = requireText(body.destinationSchool, "Destination school", 160);
     const transferDate = validateDate(body.transferDate, "Transfer date") || new Date().toISOString().slice(0,10);
-    updates.status = "withdrawn";
+    updates.status = "transferred_out";
     updates.transferOut = { destinationSchool, destinationAddress:cleanString(body.destinationAddress,300), transferDate };
     updates.transferOutAt = admin.firestore.FieldValue.serverTimestamp();
-    updates.withdrawnAt = admin.firestore.FieldValue.serverTimestamp();
   } else if (action === "graduate") {
     updates.status = "completed";
     updates.graduatedAt = admin.firestore.FieldValue.serverTimestamp();
