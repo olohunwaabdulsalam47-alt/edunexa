@@ -255,7 +255,9 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
   .quick-actions {grid-template-columns:repeat(2,1fr)}
   .date-display {font-size:11px}
 }
-.notice.error{background:#fff0ee;border-color:#f0d0cc;color:#a52b20}.attendance-students{margin-top:18px}.attendance-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--border)}.attendance-row label{font-size:12px;font-weight:bold}.attendance-row small{display:block;color:var(--muted);font-size:10px;font-weight:normal}.attendance-row select{padding:9px;border:1px solid var(--border);border-radius:7px;background:white}@media(max-width:480px){.attendance-row{align-items:flex-start;flex-direction:column}}.modal-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(5,25,18,.72);display:flex;align-items:center;justify-content:center;padding:12px}.modal-backdrop[hidden]{display:none!important}.modal-backdrop>.panel{margin:auto}.student-file,.student-history{padding:9px 0;border-bottom:1px solid #e4ebe5;overflow-wrap:anywhere}\n</style>
+.notice.error{background:#fff0ee;border-color:#f0d0cc;color:#a52b20}.attendance-students{margin-top:18px}.attendance-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--border)}.attendance-row label{font-size:12px;font-weight:bold}.attendance-row small{display:block;color:var(--muted);font-size:10px;font-weight:normal}.attendance-row select{padding:9px;border:1px solid var(--border);border-radius:7px;background:white}@media(max-width:480px){.attendance-row{align-items:flex-start;flex-direction:column}}.modal-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(5,25,18,.72);display:flex;align-items:center;justify-content:center;padding:12px}.modal-backdrop[hidden]{display:none!important}.modal-backdrop>.panel{margin:auto}.student-file,.student-history{padding:9px 0;border-bottom:1px solid #e4ebe5;overflow-wrap:anywhere}\n
+.photo-preview-box{width:150px;min-height:150px;border:2px dashed #b8c9bb;border-radius:12px;background:#f7faf7;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;padding:10px;text-align:center;color:#647568;font-size:11px}.photo-preview-box img{width:120px;height:120px;object-fit:cover;border-radius:9px;border:1px solid #d7e1d9}.photo-preview-box strong{color:#31513b;font-size:12px}
+</style>
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./edunexa-192.png">
 </head>
@@ -469,7 +471,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
     </form>
     <hr>
     <div class="form-grid">
-      <div class="field full"><div id="studentPhotoPreview" aria-live="polite"></div></div><div class="field"><label for="studentPhotoFile">Student Photograph (JPG, PNG, WebP; max 5MB)</label><input id="studentPhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button class="btn light small" id="uploadStudentPhoto" type="button" onclick="window.edunexaUploadStudentFile('photo')">Upload Photograph</button></div>
+      <div class="field full"><div id="studentPhotoPreview" aria-live="polite"><div class="photo-preview-box"><span style="font-size:34px">👤</span><strong>No photograph uploaded</strong><span>Student photo will appear here</span></div></div></div><div class="field"><label for="studentPhotoFile">Student Photograph (JPG, PNG, WebP; max 5MB)</label><input id="studentPhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button class="btn light small" id="uploadStudentPhoto" type="button" onclick="window.edunexaUploadStudentFile('photo')">Upload Photograph</button></div>
       <div class="field"><label for="studentDocumentFile">Student Document (PDF, image or Word; max 10MB)</label><input id="studentDocumentFile" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"><input id="studentDocumentLabel" placeholder="Document title (e.g. Birth Certificate)"><button class="btn light small" id="uploadStudentDocument" type="button" onclick="window.edunexaUploadStudentFile('document')">Upload Document</button></div>
     </div>
     <div class="field"><h3>Student Documents</h3><div id="studentFilesList" class="help">Loading documents…</div></div>
@@ -571,7 +573,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 </main>
 </div>
 
-<script type="module" src="./school-dashboard.js?v=20261203b"></script>
+<script type="module" src="./school-dashboard.js?v=20261203c"></script>
 <script src="./app-install.js" defer></script>
 </body>
 </html>
