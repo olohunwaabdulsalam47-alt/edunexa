@@ -71,6 +71,19 @@ async function authenticate(req, app) {
       schoolId: teacher.schoolId, assignedClasses: teacher.assignedClasses, db };
   }
 
+
+  if (decoded.edunexaRole === "staff") {
+    const staffSnap = await db.doc("staff/" + decoded.uid).get();
+    const staff = staffSnap.exists ? staffSnap.data() : null;
+    if (!staff || staff.active !== true || staff.schoolId !== decoded.schoolId ||
+        !staff.staffId) {
+      fail(403, "This staff account is inactive or its school assignment is invalid.");
+    }
+    return { uid: decoded.uid, email: user.email || "", staffId: staff.staffId,
+      staffName: staff.name || "", role: "staff", platformAdmin: false,
+      schoolId: staff.schoolId, db };
+  }
+
   if (decoded.uid === PLATFORM_ADMIN_UID && String(decoded.email || "").toLowerCase() === PLATFORM_ADMIN_EMAIL) {
     const snap = await db.doc("admins/" + PLATFORM_ADMIN_UID).get();
     const record = snap.exists ? snap.data() : null;
