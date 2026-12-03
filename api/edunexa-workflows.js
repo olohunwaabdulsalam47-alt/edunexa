@@ -614,14 +614,20 @@ async function attendanceReport(actor, schoolId, body) {
 
 async function dashboardOverview(actor, schoolId) {
   if (actor.role !== "administrator") fail(403, "Only the school administrator can view this dashboard overview.");
-  const [studentSnap, teacherSnap, pendingSnap, activitySnap] = await Promise.all([
+  const [studentSnap, teacherSnap, staffTeacherSnap, pendingSnap, activitySnap] = await Promise.all([
     actor.db.collection("students").where("schoolId", "==", schoolId).limit(1000).get(),
     actor.db.collection("teachers").where("schoolId", "==", schoolId).limit(500).get(),
+    actor.db.collection("staff").where("schoolId", "==", schoolId).limit(500).get(),
     actor.db.collection("attendanceSessions").where("schoolId", "==", schoolId).where("state", "==", "submitted").limit(200).get(),
     actor.db.collection("platformActivity").where("schoolId", "==", schoolId).limit(50).get()
   ]);
   const students = studentSnap.docs.map(d => d.data());
-  const teachers = teacherSnap.docs.map(d => d.data());
+  const teacherAccounts = new Map(teacherSnap.docs.map(d => [d.id, d.data()]));
+  for (const d of staffTeacherSnap.docs) {
+    const staff = d.data();
+    if (String(staff.category || "").trim().toLowerCase() === "teacher") teacherAccounts.set(d.id, staff);
+  }
+  const teachers = [...teacherAccounts.values()];
   const activities = activitySnap.docs.map(d => {
     const a = d.data();
     const stamp = a.createdAt && typeof a.createdAt.toDate === "function" ? a.createdAt.toDate().toISOString() : "";
@@ -633,7 +639,7 @@ async function dashboardOverview(actor, schoolId) {
       other: students.filter(s => !["active","inactive"].includes(s.status || "active")).length,
       capped: studentSnap.size === 1000 },
     teachers: { total: teachers.length, active: teachers.filter(t => t.active === true).length,
-      inactive: teachers.filter(t => t.active !== true).length, capped: teacherSnap.size === 500 },
+      inactive: teachers.filter(t => t.active !== true).length, capped: teacherSnap.size === 500 || staffTeacherSnap.size === 500 },
     classes: new Set(students.map(s => cleanString(s.className,80)).filter(Boolean)).size,
     attendanceAwaitingApproval: pendingSnap.size,
     activity: activities
