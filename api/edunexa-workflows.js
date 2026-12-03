@@ -756,13 +756,18 @@ async function createStaffAccount(actor, schoolId, row, app) {
   const jobTitle=cleanString(row.jobTitle,100)||category,phone=cleanString(row.phone,30);
   const password=requireText(row.temporaryPassword,"Temporary password",128);
   if(password.length<10) fail(400,"Every staff temporary password must contain at least 10 characters.");
+  const employmentDate=validateDate(row.employmentDate,"Employment date");
+  const existing=await actor.db.collection("staff").where("schoolId","==",schoolId).limit(500).get();
+  const normalizedName=normalizeKey(name);
+  const duplicate=existing.docs.some(doc=>{const d=doc.data();return (phone&&normalizeKey(d.phone)===normalizeKey(phone))||(normalizedName&&normalizedName===normalizeKey(d.name)&&employmentDate&&employmentDate===d.employmentDate);});
+  if(duplicate)fail(409,"A staff record with the same phone number or matching name and employment date already exists.");
   const staffId="STF-"+crypto.randomBytes(4).toString("hex").toUpperCase();
   const email=staffId.toLowerCase()+"@staff.edunexa.invalid";
   let user;
   try{user=await app.auth().createUser({email,password,displayName:name,disabled:false});}
   catch(e){fail(409,"A staff account could not be created. Check the details and password.");}
   const record={schoolId,staffId,name,category,jobTitle,phone,contactEmail:cleanString(row.email,160),
-    qualification:cleanString(row.qualification,160),employmentDate:validateDate(row.employmentDate,"Employment date"),
+    qualification:cleanString(row.qualification,160),employmentDate,
     employmentType:cleanString(row.employmentType,40)||"Full-time",duties:cleanString(row.duties,1000),
     assignedClasses:Array.isArray(row.assignedClasses)?row.assignedClasses.map(x=>cleanString(x,80)).filter(Boolean).slice(0,30):[],
     assignedSubjects:Array.isArray(row.assignedSubjects)?row.assignedSubjects.map(x=>cleanString(x,80)).filter(Boolean).slice(0,50):[],
