@@ -106,7 +106,7 @@ main{
 }
 .role-options{
   display:grid;
-  grid-template-columns:repeat(3,1fr);
+  grid-template-columns:repeat(2,1fr);
   gap:9px;
   margin-bottom:19px;
 }
@@ -327,7 +327,7 @@ footer{
 
     <div class="role-title">Select your account type</div>
 
-    <div class="role-options" role="group" aria-label="Account type"><button type="button" class="role-option selected" data-role="administrator" aria-pressed="true"><span class="role-icon">🛡️</span><strong>Administrator</strong></button><button type="button" class="role-option" data-role="teacher" aria-pressed="false"><span class="role-icon">🎓</span><strong>Teacher</strong></button><button type="button" class="role-option" data-role="staff" aria-pressed="false"><span class="role-icon">👥</span><strong>Staff</strong></button></div>
+    <div class="role-options" role="group" aria-label="Account type"><button type="button" class="role-option selected" data-role="administrator" aria-pressed="true"><span class="role-icon">🛡️</span><strong>Administrator</strong></button><button type="button" class="role-option" data-role="teacher_staff" aria-pressed="false"><span class="role-icon">🎓👥</span><strong>Teacher &amp; Staff</strong></button></div>
     <div id="roleDescription" class="role-description">
       Administrator access is for the authorised person managing
       the school's EDUNEXA account.
@@ -386,7 +386,7 @@ footer{
       </button>
     </form>
 
-    <div class="security-notice">Sign in with the administrator email and password used when your school was registered. Teacher accounts use a school-issued Teacher ID and password. Staff sign-in uses a school-issued Staff ID and password.</div>
+    <div class="security-notice">Sign in with the administrator email and password used when your school was registered. Teachers and staff use the same sign-in option with their own school-issued ID and password.</div>
     <div class="register-link">
       Is your school new to EDUNEXA?<br>
       <a href="./school-registration.html">Register Your School</a>
@@ -399,7 +399,7 @@ footer{
   © <span id="year"></span> EDUNEXA. All Rights Reserved.
 </footer>
 
-<script type="module" src="./school-auth.js?v=20261203d"></script>
+<script type="module" src="./school-auth.js?v=20261203e"></script>
 <script src="./app-install.js" defer></script>
   <script src="./edunexa-global.js" defer></script>
 </body>
