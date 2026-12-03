@@ -18,7 +18,7 @@ function chooseRole(next){
 document.querySelectorAll(".role-option").forEach(b=>b.addEventListener("click",()=>chooseRole(b.dataset.role)));
 document.getElementById("togglePassword").addEventListener("click",()=>{const s=passwordInput.type==="password";passwordInput.type=s?"text":"password";document.getElementById("togglePassword").textContent=s?"HIDE":"SHOW";});
 form.addEventListener("submit",async e=>{
- e.preventDefault();clearStatus();const raw=idInput.value.trim(),password=passwordInput.value;
+ e.preventDefault();clearStatus();const entered=idInput.value.trim(),raw=(role==="teacher"||role==="staff")?entered.replace(/[^a-zA-Z0-9-]/g,""):entered,password=passwordInput.value;
  if(!raw||!password){showStatus("Enter your login ID and password.","error");return;}
  submitButton.disabled=true;submitButton.textContent="SIGNING IN...";
  try{
@@ -32,7 +32,7 @@ form.addEventListener("submit",async e=>{
    if(!school||school.ownerUid!==u.uid||String(school.adminEmail||"").toLowerCase()!==loginEmail||school.status!=="approved"){await signOut(auth);throw new Error("This account is not an approved EDUNEXA school administrator.");}
   }
   location.replace(role==="staff"?"./staff-dashboard.html":"./school-dashboard.html");
- }catch(err){const map={"auth/invalid-credential":"The ID/email or password is incorrect.","auth/user-disabled":"This account has been disabled.","auth/too-many-requests":"Too many attempts. Wait a little and try again.","auth/network-request-failed":"Network error. Check your internet connection."};showStatus(map[err.code]||err.message||"Sign-in failed.","error");}
+ }catch(err){const map={"auth/invalid-email":"Enter a valid Staff ID or Teacher ID without extra punctuation.","auth/invalid-credential":"The ID/email or password is incorrect.","auth/user-disabled":"This account has been disabled.","auth/too-many-requests":"Too many attempts. Wait a little and try again.","auth/network-request-failed":"Network error. Check your internet connection."};showStatus(map[err.code]||err.message||"Sign-in failed.","error");}
  finally{submitButton.disabled=false;submitButton.textContent="SIGN IN →";}
 });
 document.getElementById("forgotPassword").addEventListener("click",async e=>{e.preventDefault();if(role==="teacher"||role==="staff"){showStatus("Ask your school administrator to reset your "+role+" password.","info");return;}const email=idInput.value.trim().toLowerCase();if(!email){showStatus("Enter your administrator email first, then select Forgot Password.","error");return;}try{await sendPasswordResetEmail(auth,email);showStatus("If this email belongs to an EDUNEXA account, a password reset email has been sent.");}catch(err){showStatus("Password reset could not be requested. Check the email and try again.","error");}});
