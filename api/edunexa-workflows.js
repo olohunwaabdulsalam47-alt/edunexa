@@ -141,7 +141,7 @@ async function listTeachers(actor, schoolId) {
   const snap = await actor.db.collection("teachers").where("schoolId", "==", schoolId).limit(300).get();
   return snap.docs.map(d => { const t=d.data(); return { id:d.id, teacherId:t.teacherId||"", name:t.name||"",
     photoUrl:t.profilePhotoPath?profilePhotoUrl(t.profilePhotoPath):"",
-    assignedClasses:Array.isArray(t.assignedClasses)?t.assignedClasses:[], phone:t.phone||"",address:t.address||"",qualification:t.qualification||"", active:t.active===true }; });
+    assignedClasses:Array.isArray(t.assignedClasses)?t.assignedClasses:[], assignedSubjects:Array.isArray(t.assignedSubjects)?t.assignedSubjects:[], phone:t.phone||"",address:t.address||"",qualification:t.qualification||"", active:t.active===true }; });
 }
 async function createTeacher(actor, schoolId, body, app) {
   if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can create teacher accounts.");
@@ -150,6 +150,7 @@ async function createTeacher(actor, schoolId, body, app) {
   if (password.length < 10) fail(400, "Temporary password must contain at least 10 characters.");
   const assignedClasses = [...new Set((Array.isArray(body.assignedClasses)?body.assignedClasses:[])
     .map(v=>cleanString(v,80)).filter(Boolean))];
+  const assignedSubjects = [...new Set((Array.isArray(body.assignedSubjects)?body.assignedSubjects:[]).map(v=>cleanString(v,80)).filter(Boolean))].slice(0,50);
   if (!assignedClasses.length || assignedClasses.length > 30) fail(400, "Assign at least one valid class.");
   const existingClasses = await actor.db.collection("students").where("schoolId","==",schoolId).limit(500).get();
   const knownClasses = new Set(existingClasses.docs.map(d=>cleanString(d.data().className,80)).filter(Boolean));
@@ -162,7 +163,7 @@ async function createTeacher(actor, schoolId, body, app) {
   try {
     await app.auth().setCustomUserClaims(user.uid, { edunexaRole:"teacher", schoolId, teacherId, teacherName:name, assignedClasses });
     await actor.db.doc("teachers/" + user.uid).create({
-      schoolId, teacherId, name, assignedClasses, active:true, authUid:user.uid,
+      schoolId, teacherId, name, assignedClasses, assignedSubjects, active:true, authUid:user.uid,
       createdBy:actor.uid, createdAt:admin.firestore.FieldValue.serverTimestamp(),
       updatedAt:admin.firestore.FieldValue.serverTimestamp()
     });
@@ -657,10 +658,12 @@ async function updateTeacherProfileByAdmin(actor,schoolId,body,app) {
   if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Teacher not found in this school.");
   const before=snap.data(),name=requireText(body.name,"Teacher name",120);
   const phone=cleanString(body.phone,30),address=cleanString(body.address,300),qualification=cleanString(body.qualification,160);
-  await ref.update({name,phone,address,qualification,updatedAt:admin.firestore.FieldValue.serverTimestamp(),profileUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
+  const assignedClasses=Array.isArray(body.assignedClasses)?[...new Set(body.assignedClasses.map(v=>cleanString(v,80)).filter(Boolean))].slice(0,30):(before.assignedClasses||[]);
+  const assignedSubjects=Array.isArray(body.assignedSubjects)?[...new Set(body.assignedSubjects.map(v=>cleanString(v,80)).filter(Boolean))].slice(0,50):(before.assignedSubjects||[]);
+  await ref.update({name,phone,address,qualification,assignedClasses,assignedSubjects,updatedAt:admin.firestore.FieldValue.serverTimestamp(),profileUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
   const user=await app.auth().getUser(targetUid);
   await app.auth().updateUser(targetUid,{displayName:name});
-  await app.auth().setCustomUserClaims(targetUid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:before.teacherId,teacherName:name,assignedClasses:before.assignedClasses||[]});
+  await app.auth().setCustomUserClaims(targetUid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:before.teacherId,teacherName:name,assignedClasses,assignedSubjects});
   await audit(actor,schoolId,"teacher.profile_updated",targetUid);
   return {saved:true,name};
 }
@@ -830,11 +833,9 @@ async function staffAttendance(actor,schoolId,body){
 async function listStaffAttendance(actor,schoolId,body){
   if(actor.role!=="administrator"&&!actor.platformAdmin)fail(403,"Only the school administrator can review staff attendance.");
   const date=cleanString(body.date,10);
-  let q=actor.db.collection("staffAttendance").where("schoolId","==",schoolId);
-  if(date)q=q.where("date","==",date);
-  const snap=await q.limit(500).get();
+  const snap=await actor.db.collection("staffAttendance").where("schoolId","==",schoolId).limit(500).get();
   return snap.docs.map(d=>{const x=d.data();return {id:d.id,uid:x.uid||"",staffId:x.staffId||"",name:x.name||"",role:x.role||"",
-    date:x.date||"",checkedIn:!!x.checkInAt,checkedOut:!!x.checkOutAt};}).sort((a,b)=>a.name.localeCompare(b.name));
+    date:x.date||"",checkedIn:!!x.checkInAt,checkedOut:!!x.checkOutAt};}).filter(x=>!date||x.date===date).sort((a,b)=>a.name.localeCompare(b.name));
 }
 async function createLeaveRequest(actor,schoolId,body){
   if(!["staff","teacher"].includes(actor.role))fail(403,"Only staff members and teachers can request leave.");
