@@ -738,6 +738,133 @@ async function saveProfilePhoto(actor, schoolId, body) {
   return {saved:true,photoUrl:profilePhotoUrl(publicId)};
 }
 
+async function listStaff(actor, schoolId) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can manage staff.");
+  const snap = await actor.db.collection("staff").where("schoolId", "==", schoolId).limit(500).get();
+  return snap.docs.map(doc => { const d=doc.data(); return { id:doc.id, staffId:d.staffId||"", name:d.name||"",
+    category:d.category||"Other", jobTitle:d.jobTitle||d.category||"Other", phone:d.phone||"", email:d.contactEmail||"",
+    qualification:d.qualification||"", employmentDate:d.employmentDate||"", employmentType:d.employmentType||"Full-time",
+    duties:d.duties||"", assignedClasses:d.assignedClasses||[], assignedSubjects:d.assignedSubjects||[],
+    active:d.active===true, photoUrl:d.profilePhotoPath?profilePhotoUrl(d.profilePhotoPath):"" }; });
+}
+async function createStaffAccount(actor, schoolId, row, app) {
+  const name=requireText(row.name,"Staff name"),category=requireText(row.category||"Other","Staff category",80);
+  const jobTitle=cleanString(row.jobTitle,100)||category,phone=cleanString(row.phone,30);
+  const password=requireText(row.temporaryPassword,"Temporary password",128);
+  if(password.length<10) fail(400,"Every staff temporary password must contain at least 10 characters.");
+  const staffId="STF-"+crypto.randomBytes(4).toString("hex").toUpperCase();
+  const email=staffId.toLowerCase()+"@staff.edunexa.invalid";
+  let user;
+  try{user=await app.auth().createUser({email,password,displayName:name,disabled:false});}
+  catch(e){fail(409,"A staff account could not be created. Check the details and password.");}
+  const record={schoolId,staffId,name,category,jobTitle,phone,contactEmail:cleanString(row.email,160),
+    qualification:cleanString(row.qualification,160),employmentDate:validateDate(row.employmentDate,"Employment date"),
+    employmentType:cleanString(row.employmentType,40)||"Full-time",duties:cleanString(row.duties,1000),
+    assignedClasses:Array.isArray(row.assignedClasses)?row.assignedClasses.map(x=>cleanString(x,80)).filter(Boolean).slice(0,30):[],
+    assignedSubjects:Array.isArray(row.assignedSubjects)?row.assignedSubjects.map(x=>cleanString(x,80)).filter(Boolean).slice(0,50):[],
+    active:true,authUid:user.uid,createdBy:actor.uid,createdAt:admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt:admin.firestore.FieldValue.serverTimestamp()};
+  try{
+    await app.auth().setCustomUserClaims(user.uid,{edunexaRole:"staff",schoolId,staffId,staffName:name,staffCategory:category});
+    await actor.db.doc("staff/"+user.uid).create(record);
+  }catch(e){await app.auth().deleteUser(user.uid).catch(()=>{});throw e;}
+  await audit(actor,schoolId,"staff.created",user.uid);
+  return {staffId,name,category,jobTitle,temporaryPasswordProvided:true};
+}
+async function createStaff(actor,schoolId,body,app){
+  if(actor.role!=="administrator"&&!actor.platformAdmin) fail(403,"Only the school administrator can create staff accounts.");
+  return createStaffAccount(actor,schoolId,body,app);
+}
+async function bulkCreateStaff(actor,schoolId,body,app){
+  if(actor.role!=="administrator"&&!actor.platformAdmin) fail(403,"Only the school administrator can register staff.");
+  if(!Array.isArray(body.staff)||!body.staff.length||body.staff.length>50) fail(400,"Provide between 1 and 50 staff records.");
+  const created=[],failed=[];
+  for(let i=0;i<body.staff.length;i++){
+    try{created.push(await createStaffAccount(actor,schoolId,body.staff[i]||{},app));}
+    catch(e){failed.push({row:i+1,error:e.status?e.message:"Account creation failed."});}
+  }
+  await audit(actor,schoolId,"staff.bulk_created",String(created.length));
+  return {created,failed,total:body.staff.length};
+}
+async function updateStaff(actor,schoolId,body,app){
+  if(actor.role!=="administrator"&&!actor.platformAdmin) fail(403,"Only the school administrator can update staff records.");
+  const uid=requireText(body.targetUid,"Staff account",128),ref=actor.db.doc("staff/"+uid),snap=await ref.get();
+  if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Staff member not found.");
+  const old=snap.data(),name=requireText(body.name,"Staff name");
+  const category=requireText(body.category||old.category||"Other","Staff category",80);
+  const assignedClasses=Array.isArray(body.assignedClasses)?[...new Set(body.assignedClasses.map(x=>cleanString(x,80)).filter(Boolean))].slice(0,30):old.assignedClasses||[];
+  const assignedSubjects=Array.isArray(body.assignedSubjects)?[...new Set(body.assignedSubjects.map(x=>cleanString(x,80)).filter(Boolean))].slice(0,50):old.assignedSubjects||[];
+  await ref.update({name,category,jobTitle:cleanString(body.jobTitle,100)||category,phone:cleanString(body.phone,30),
+    contactEmail:cleanString(body.email,160),qualification:cleanString(body.qualification,160),
+    employmentDate:validateDate(body.employmentDate,"Employment date"),employmentType:cleanString(body.employmentType,40)||"Full-time",
+    duties:cleanString(body.duties,1000),assignedClasses,assignedSubjects,
+    active:body.active===false?false:true,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
+  const u=await app.auth().getUser(uid);await app.auth().updateUser(uid,{displayName:name});
+  await app.auth().setCustomUserClaims(uid,{...(u.customClaims||{}),edunexaRole:"staff",schoolId,staffId:old.staffId,staffName:name,staffCategory:category});
+  await audit(actor,schoolId,"staff.updated",uid);return {saved:true,name};
+}
+async function staffProfile(actor,schoolId){
+  if(actor.role!=="staff") fail(403,"This account is not a staff account.");
+  const snap=await actor.db.doc("staff/"+actor.uid).get();if(!snap.exists||snap.data().schoolId!==schoolId)fail(404,"Staff profile not found.");
+  const d=snap.data();return {staffId:d.staffId||"",name:d.name||actor.staffName||"",category:d.category||"",
+    jobTitle:d.jobTitle||"",phone:d.phone||"",qualification:d.qualification||"",employmentDate:d.employmentDate||"",
+    employmentType:d.employmentType||"",duties:d.duties||"",assignedClasses:d.assignedClasses||[],assignedSubjects:d.assignedSubjects||[],
+    photoUrl:d.profilePhotoPath?profilePhotoUrl(d.profilePhotoPath):""};
+}
+async function staffAttendance(actor,schoolId,body){
+  if(!["staff","teacher"].includes(actor.role))fail(403,"Only staff members and teachers can record their own attendance.");
+  const date=cleanString(body.date,10)||new Date().toISOString().slice(0,10);
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))fail(400,"Attendance date must use YYYY-MM-DD.");
+  const ref=actor.db.doc("staffAttendance/"+schoolId+"_"+actor.uid+"_"+date);
+  const snap=await ref.get(),old=snap.exists?snap.data():{};
+  const mode=body.mode==="check_out"?"check_out":"check_in";
+  if(mode==="check_in"&&old.checkInAt)fail(409,"You have already checked in today.");
+  if(mode==="check_out"&&!old.checkInAt)fail(409,"Check in before checking out.");
+  if(mode==="check_out"&&old.checkOutAt)fail(409,"You have already checked out today.");
+  const stamp=admin.firestore.FieldValue.serverTimestamp();
+  await ref.set({schoolId,uid:actor.uid,staffId:actor.staffId||actor.teacherId||"",name:actor.staffName||actor.teacherName||"",
+    role:actor.role,date,...(mode==="check_in"?{checkInAt:stamp}:{checkOutAt:stamp}),updatedAt:stamp},{merge:true});
+  await audit(actor,schoolId,"staff.attendance."+mode,ref.id);
+  return {date,mode,saved:true};
+}
+async function listStaffAttendance(actor,schoolId,body){
+  if(actor.role!=="administrator"&&!actor.platformAdmin)fail(403,"Only the school administrator can review staff attendance.");
+  const date=cleanString(body.date,10);
+  let q=actor.db.collection("staffAttendance").where("schoolId","==",schoolId);
+  if(date)q=q.where("date","==",date);
+  const snap=await q.limit(500).get();
+  return snap.docs.map(d=>{const x=d.data();return {id:d.id,uid:x.uid||"",staffId:x.staffId||"",name:x.name||"",role:x.role||"",
+    date:x.date||"",checkedIn:!!x.checkInAt,checkedOut:!!x.checkOutAt};}).sort((a,b)=>a.name.localeCompare(b.name));
+}
+async function createLeaveRequest(actor,schoolId,body){
+  if(!["staff","teacher"].includes(actor.role))fail(403,"Only staff members and teachers can request leave.");
+  const from=validateDate(body.from,"Leave start date"),to=validateDate(body.to,"Leave end date");
+  if(!from||!to||from>to)fail(400,"Provide a valid leave date range.");
+  const reason=requireText(body.reason,"Leave reason",1000);
+  const ref=actor.db.collection("staffLeaveRequests").doc();
+  await ref.set({schoolId,uid:actor.uid,staffId:actor.staffId||actor.teacherId||"",name:actor.staffName||actor.teacherName||"",
+    role:actor.role,from,to,reason,status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp()});
+  await audit(actor,schoolId,"staff.leave_requested",ref.id);return {requestId:ref.id,status:"pending"};
+}
+async function listLeaveRequests(actor,schoolId){
+  if(actor.role!=="administrator"&&!actor.platformAdmin&&actor.role!=="staff"&&actor.role!=="teacher")fail(403,"Not authorised.");
+  const q=actor.db.collection("staffLeaveRequests").where("schoolId","==",schoolId);
+  const snap=await q.limit(300).get();
+  return snap.docs.map(d=>{const x=d.data();return {id:d.id,uid:x.uid||"",name:x.name||"",staffId:x.staffId||"",from:x.from||"",to:x.to||"",
+    reason:x.reason||"",status:x.status||"pending",own:x.uid===actor.uid};})
+    .filter(x=>actor.role==="administrator"||actor.platformAdmin||x.own);
+}
+async function reviewLeaveRequest(actor,schoolId,body){
+  if(actor.role!=="administrator"&&!actor.platformAdmin)fail(403,"Only the school administrator can review leave requests.");
+  const id=requireText(body.requestId,"Leave request ID",128),decision=body.decision==="approve"?"approved":body.decision==="reject"?"rejected":"";
+  if(!decision)fail(400,"Choose approve or reject.");
+  const ref=actor.db.doc("staffLeaveRequests/"+id),snap=await ref.get();
+  if(!snap.exists||snap.data().schoolId!==schoolId)fail(404,"Leave request not found.");
+  if(snap.data().status!=="pending")fail(409,"This leave request has already been reviewed.");
+  await ref.update({status:decision,reviewedBy:actor.uid,reviewedAt:admin.firestore.FieldValue.serverTimestamp(),reviewNote:cleanString(body.note,500)});
+  await audit(actor,schoolId,"staff.leave_"+decision,id);return {requestId:id,status:decision};
+}
+
 async function saveDashboardPreferences(actor, schoolId, body) {
   if (actor.role !== "administrator") fail(403, "Only the school administrator can change school preferences.");
   const academicSession = requireText(body.academicSession, "Academic session", 20);
@@ -775,8 +902,21 @@ export default async function handler(req, res) {
     if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && actor.role !== "teacher") fail(403, "Only an authorized teacher can record or submit attendance.");
     if (["attendance.approve", "attendance.correction.review"].includes(action) && actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance or review corrections.");
     if (actor.role === "teacher" && ["students.update","students.status","students.bulk","students.transition","students.uploadUrl","students.file.save","students.files.list","students.history","teachers.create"].includes(action)) fail(403, "Teachers may register students only in their assigned classes and cannot edit or manage existing records.");
+    if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list"].includes(action)) fail(403,"Staff accounts may access only their own profile, attendance and leave requests.");
+    if(actor.role==="teacher"&&["staff.create","staff.bulk","staff.update","staff.list","staff.attendance.list","staff.leave.review"].includes(action)) fail(403,"Teachers cannot administer staff records.");
     let result;
     switch (action) {
+      case "staff.list": result=await listStaff(actor,schoolId); break;
+      case "staff.create": result=await createStaff(actor,schoolId,body,app); break;
+      case "staff.bulk": result=await bulkCreateStaff(actor,schoolId,body,app); break;
+      case "staff.update": result=await updateStaff(actor,schoolId,body,app); break;
+      case "staff.profile.get": result=await staffProfile(actor,schoolId); break;
+      case "staff.attendance": result=await staffAttendance(actor,schoolId,body); break;
+      case "staff.attendance.list": result=await listStaffAttendance(actor,schoolId,body); break;
+      case "staff.leave.create": result=await createLeaveRequest(actor,schoolId,body); break;
+      case "staff.leave.list": result=await listLeaveRequests(actor,schoolId); break;
+      case "staff.leave.review": result=await reviewLeaveRequest(actor,schoolId,body); break;
+
       case "dashboard.overview":
         result = await dashboardOverview(actor, schoolId); break;
       case "school.preferences.get":
