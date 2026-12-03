@@ -11,7 +11,7 @@ function chooseRole(next){
  role=next;document.querySelectorAll(".role-option").forEach(b=>{const active=b.dataset.role===role;b.classList.toggle("selected",active);b.setAttribute("aria-pressed",String(active));});
  const teacher=role==="teacher",staff=role==="staff";document.getElementById("idLabel").textContent=teacher?"Teacher ID":staff?"Staff ID":"Administrator Email";
  idInput.type=teacher||staff?"text":"email";idInput.placeholder=teacher?"Enter your school-issued Teacher ID":staff?"Enter your school-issued Staff ID":"Enter your registered administrator email";
- document.getElementById("roleDescription").textContent=teacher?"Teacher access is limited to attendance and classes assigned by your school administrator.":staff?"Staff access is limited to your own profile, attendance and leave requests.":"Administrator access is for the authorised person managing the school's EDUNEXA account.";
+ document.getElementById("roleDescription").textContent=teacher?"Teacher access is limited to attendance and classes assigned by your school administrator.":staff?"Staff can use the same teaching workspace for assigned classes, plus their own profile, staff attendance and leave requests.":"Administrator access is for the authorised person managing the school's EDUNEXA account.";
  document.querySelector(".security-notice").textContent=teacher?"Use the Teacher ID and temporary password issued by your school administrator. Contact the administrator if you need a password reset.":staff?"Use the Staff ID and temporary password issued by your school administrator.":"Sign in with the administrator email and password used when your school was registered.";
  clearStatus();
 }
