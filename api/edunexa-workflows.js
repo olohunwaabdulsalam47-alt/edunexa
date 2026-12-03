@@ -814,7 +814,7 @@ async function staffProfile(actor,schoolId){
 async function staffAttendance(actor,schoolId,body){
   if(!["staff","teacher"].includes(actor.role))fail(403,"Only staff members and teachers can record their own attendance.");
   const date=cleanString(body.date,10)||new Date().toISOString().slice(0,10);
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))fail(400,"Attendance date must use YYYY-MM-DD.");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))fail(400,"Attendance date must use YYYY-MM-DD.");
   const ref=actor.db.doc("staffAttendance/"+schoolId+"_"+actor.uid+"_"+date);
   const snap=await ref.get(),old=snap.exists?snap.data():{};
   const mode=body.mode==="check_out"?"check_out":"check_in";
