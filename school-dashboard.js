@@ -145,7 +145,7 @@ onAuthStateChanged(auth,async user=>{
       if(!school||school.ownerUid!==user.uid||school.status!=="approved"||String(school.adminEmail||"").toLowerCase()!==String(user.email||"").toLowerCase()){
         await signOut(auth);location.replace("./school-login.html");return;
       }
-      document.querySelector(".profile-info strong").textContent=school.schoolName||school.adminName||"School Administrator";
+      document.querySelector(".profile-info strong").textContent="ABDULSALAM DAUD";
       document.querySelector(".profile-info small").textContent=school.administratorId||"Verified school administrator";
       document.querySelector(".avatar").textContent="S";
       if(school.dashboardPreferences?.academicSession&&$("academicSession"))$("academicSession").value=school.dashboardPreferences.academicSession;
