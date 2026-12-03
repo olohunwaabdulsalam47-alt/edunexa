@@ -137,7 +137,8 @@ async function listStudents(actor, schoolId, body) {
 }
 async function listTeachers(actor, schoolId) {
   const snap = await actor.db.collection("teachers").where("schoolId", "==", schoolId).limit(300).get();
-  return snap.docs.map(d => { const t=d.data(); return { id:d.id, teacherId:t.teacherId||"", name:t.name||"", profilePhotoPath:t.profilePhotoPath||"",
+  return snap.docs.map(d => { const t=d.data(); return { id:d.id, teacherId:t.teacherId||"", name:t.name||"",
+    photoUrl:t.profilePhotoPath?profilePhotoUrl(t.profilePhotoPath):"",
     assignedClasses:Array.isArray(t.assignedClasses)?t.assignedClasses:[], phone:t.phone||"",address:t.address||"",qualification:t.qualification||"", active:t.active===true }; });
 }
 async function createTeacher(actor, schoolId, body, app) {
