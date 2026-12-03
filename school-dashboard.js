@@ -155,6 +155,10 @@ onAuthStateChanged(auth,async user=>{
     const isStaff=token.claims.edunexaRole==="staff";
     currentRole=isTeacher?"teacher":isStaff?"staff":"administrator";
     if(isTeacher||isStaff){
+       document.body.classList.add("teacher-staff-dashboard");
+       $("studentIdsStatCard").hidden=true;
+       $("attendanceConnectionStatCard").hidden=true;
+       $("adminDashboardStats").hidden=true;
       teacherClasses=Array.isArray(token.claims.assignedClasses)?token.claims.assignedClasses:[];
       if(isStaff){const sp=await api("staff.profile.get");teacherClasses=Array.isArray(sp.assignedClasses)?sp.assignedClasses:[];}
       document.querySelector(".profile-info strong").textContent=(isStaff?token.claims.staffName:token.claims.teacherName)||user.displayName||(isStaff?"Staff":"Teacher");
