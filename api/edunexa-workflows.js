@@ -75,13 +75,8 @@ async function authenticate(req, app) {
   if (decoded.edunexaRole === "staff") {
     const staffSnap = await db.doc("staff/" + decoded.uid).get();
     const staff = staffSnap.exists ? staffSnap.data() : null;
-    if (!staff || staff.active !== true || staff.schoolId !== decoded.schoolId ||
-        !staff.staffId) {
-      fail(403, "This staff account is inactive or its school assignment is invalid.");
-    }
-    return { uid: decoded.uid, email: user.email || "", staffId: staff.staffId,
-      staffName: staff.name || "", role: "staff", platformAdmin: false,
-      schoolId: staff.schoolId, db };
+    if (!staff || staff.active !== true || staff.schoolId !== decoded.schoolId || !staff.staffId) fail(403, "This staff account is inactive or its school assignment is invalid.");
+    return { uid: decoded.uid, email: user.email || "", staffId: staff.staffId, staffName: staff.name || "", role: "staff", platformAdmin: false, schoolId: staff.schoolId, assignedClasses: Array.isArray(staff.assignedClasses) ? staff.assignedClasses : [], assignedSubjects: Array.isArray(staff.assignedSubjects) ? staff.assignedSubjects : [], db };
   }
 
   if (decoded.uid === PLATFORM_ADMIN_UID && String(decoded.email || "").toLowerCase() === PLATFORM_ADMIN_EMAIL) {
@@ -141,7 +136,7 @@ async function listStudents(actor, schoolId, body) {
       guardian:d.guardian||{}, photoUrl:d.photoPath?profilePhotoUrl(d.photoPath):"",
       createdAt:d.createdAt?.toDate?.().toISOString?.()||"" };
   }));
-  rows=rows.filter(student=>actor.role!=="teacher"||actor.assignedClasses.includes(student.className));
+  rows=rows.filter(student=>!["teacher","staff"].includes(actor.role)||actor.assignedClasses.includes(student.className));
   const q=normalizeKey(body.search);
   if(q) rows=rows.filter(x=>[x.studentId,x.name,x.className,x.status,x.admissionNumber,x.academicSession,x.phone,x.guardian.name,x.guardian.phone].some(v=>normalizeKey(v).includes(q)));
   for(const key of ["className","status","academicSession","campusId"]) {
@@ -227,7 +222,7 @@ async function listStudentHistory(actor, schoolId, body) {
   const id = requireText(body.studentRecordId, "Student record ID", 128);
   const student = await actor.db.doc("students/" + id).get();
   if (!student.exists || student.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
-  if (actor.role === "teacher" && !actor.assignedClasses.includes(student.data().className)) fail(403, "You are not assigned to this student's class.");
+  if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(student.data().className)) fail(403, "You are not assigned to this student's class.");
   const snap = await actor.db.collection("studentHistory").where("schoolId", "==", schoolId).limit(500).get();
   return snap.docs.map(d => ({ id:d.id, ...d.data(), createdAt:d.data().createdAt?.toDate?.().toISOString?.() || "" }))
     .filter(x => x.studentRecordId === id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,100);
@@ -366,7 +361,7 @@ async function studentFileDownloadUrl(actor, schoolId, body) {
   const fileId=requireText(body.fileId,"File ID",80);
   const studentRef=actor.db.doc("students/"+id), snap=await studentRef.get();
   if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Student not found in this school.");
-  if(actor.role==="teacher"&&!actor.assignedClasses.includes(snap.data().className)) fail(403,"You are not assigned to this student's class.");
+  if(["teacher","staff"].includes(actor.role)&&!actor.assignedClasses.includes(snap.data().className)) fail(403,"You are not assigned to this student's class.");
   const fileSnap=await studentRef.collection("files").doc(fileId).get();
   if(!fileSnap.exists) fail(404,"Student file not found.");
   const data=fileSnap.data();
@@ -383,15 +378,15 @@ async function listStudentFiles(actor, schoolId, body) {
   const ref = actor.db.doc("students/" + id);
   const snap = await ref.get();
   if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
-  if (actor.role === "teacher" && !actor.assignedClasses.includes(snap.data().className)) fail(403, "You are not assigned to this student's class.");
+  if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(snap.data().className)) fail(403, "You are not assigned to this student's class.");
   const files = await ref.collection("files").limit(100).get();
   return files.docs.map(d=>{const x=d.data();return {fileId:d.id,name:x.name||"",kind:x.kind||"document",contentType:x.contentType||"",size:x.size||0,label:x.label||"",objectPath:x.objectPath||"",uploadedAt:x.uploadedAt?.toDate?.().toISOString?.()||""};});
 }
 async function createStudent(actor, schoolId, body, options = {}) {
-  if (actor.role !== "administrator" && actor.role !== "teacher" && !actor.platformAdmin) fail(403, "You are not authorized to register students.");
+  if (actor.role !== "administrator" && !["teacher","staff"].includes(actor.role) && !actor.platformAdmin) fail(403, "You are not authorized to register students.");
   const name = requireText(body.name || body.fullName, "Student name");
   const className = requireText(body.className, "Class", 80);
-  if (actor.role === "teacher" && !actor.assignedClasses.includes(className)) fail(403, "You can register students only in your assigned classes.");
+  if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(className)) fail(403, "You can register students only in your assigned classes.");
   const gender = cleanString(body.gender, 24).toLowerCase();
   if (gender && !["male","female","other","prefer_not_to_say"].includes(gender)) fail(400, "Invalid gender value.");
   const admissionNumber = cleanString(body.admissionNumber, 50);
@@ -479,7 +474,7 @@ async function createAttendance(actor, schoolId, body) {
   const date = requireText(body.date, "Attendance date", 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, "Attendance date must use YYYY-MM-DD.");
   const className = requireText(body.className, "Class");
-  if (actor.role !== "teacher" || !actor.assignedClasses.includes(className)) fail(403, "You are not authorized to mark attendance for this class.");
+  if (!["teacher","staff"].includes(actor.role) || !actor.assignedClasses.includes(className)) fail(403, "You are not authorized to mark attendance for this class.");
   if (!Array.isArray(body.entries) || body.entries.length < 1 || body.entries.length > 300) fail(400, "Attendance must contain between 1 and 300 student entries.");
   const seen = new Set();
   const entries = body.entries.map(entry => {
@@ -526,7 +521,7 @@ async function transitionAttendance(actor, schoolId, body, targetState) {
     const session = snap.data();
     const current = session.state;
     if (targetState === "submitted") {
-      if (actor.role !== "teacher" || !actor.assignedClasses.includes(session.className) || session.createdBy !== actor.uid) fail(403, "Only the assigned teacher who recorded this attendance can submit it.");
+      if (!["teacher","staff"].includes(actor.role) || !actor.assignedClasses.includes(session.className) || session.createdBy !== actor.uid) fail(403, "Only the assigned teacher who recorded this attendance can submit it.");
     } else if (targetState === "approved") {
       if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance.");
     }
@@ -551,7 +546,7 @@ async function requestCorrection(actor, schoolId, body) {
   const sessionRef = actor.db.doc("attendanceSessions/" + sessionId);
   const session = await sessionRef.get();
   if (!session.exists || session.data().schoolId !== schoolId || session.data().state !== "approved") fail(404, "Approved attendance session not found.");
-  if (actor.role === "teacher" && !actor.assignedClasses.includes(session.data().className)) fail(403, "You are not assigned to this class.");
+  if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(session.data().className)) fail(403, "You are not assigned to this class.");
   if (!session.data().entries.some(e => e.studentRecordId === studentRecordId)) fail(404, "Student is not part of this attendance session.");
   const ref = actor.db.collection("attendanceCorrections").doc();
   await ref.create({
@@ -610,7 +605,7 @@ async function attendanceReport(actor, schoolId, body) {
   const totals = { present: 0, absent: 0, late: 0, excused: 0, left_early: 0 };
   let sessions = 0;
   for (const doc of snap.docs) {
-    if (actor.role === "teacher" && !actor.assignedClasses.includes(doc.data().className)) continue;
+    if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(doc.data().className)) continue;
     sessions++;
     for (const entry of doc.data().entries || []) if (Object.hasOwn(totals, entry.status)) totals[entry.status]++;
   }
@@ -689,11 +684,12 @@ async function getOwnProfile(actor, schoolId) {
     data=school.adminProfile||{}; photoPath=data.photoPath||"";
     return {role:actor.role,name:"ABDULSALAM DAUD",email:actor.email||"",phone:data.phone||"",address:data.address||"",qualification:data.qualification||"",photoUrl:photoPath?profilePhotoUrl(photoPath):"",photoPath};
   }
-  if (actor.role === "teacher") {
-    const snap=await actor.db.doc("teachers/"+actor.uid).get();
-    if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Teacher profile not found.");
+  if (actor.role === "teacher" || actor.role === "staff") {
+    const collection=actor.role==="teacher"?"teachers":"staff";
+    const snap=await actor.db.doc(collection+"/"+actor.uid).get();
+    if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Your profile was not found.");
     data=snap.data();photoPath=data.profilePhotoPath||"";
-    return {role:actor.role,name:data.name||actor.teacherName||"",email:actor.email||"",phone:data.phone||"",address:data.address||"",qualification:data.qualification||"",photoUrl:photoPath?profilePhotoUrl(photoPath):"",photoPath};
+    return {role:actor.role,name:data.name||actor.teacherName||actor.staffName||"",email:actor.email||"",phone:data.phone||"",address:data.address||"",qualification:data.qualification||"",photoUrl:photoPath?profilePhotoUrl(photoPath):"",photoPath};
   }
   fail(403,"This account cannot manage a school profile.");
 }
@@ -702,24 +698,25 @@ async function updateOwnProfile(actor, schoolId, body, app) {
   const updates={phone,address,qualification,profileUpdatedAt:admin.firestore.FieldValue.serverTimestamp()};
   if(actor.role==="administrator"){
     await actor.db.doc("schools/"+schoolId).set({adminProfile:{phone,address,qualification,updatedAt:admin.firestore.FieldValue.serverTimestamp()}},{merge:true});
-  } else if(actor.role==="teacher"){
-    const name=requireText(body.name,"Full name",120);
-    const ref=actor.db.doc("teachers/"+actor.uid),snap=await ref.get();
-    if(!snap.exists||snap.data().schoolId!==schoolId||snap.data().active!==true) fail(403,"Your teacher profile is not active.");
+  } else if(actor.role==="teacher"||actor.role==="staff"){
+    const name=requireText(body.name,"Full name",120),collection=actor.role==="teacher"?"teachers":"staff";
+    const ref=actor.db.doc(collection+"/"+actor.uid),snap=await ref.get();
+    if(!snap.exists||snap.data().schoolId!==schoolId||snap.data().active!==true) fail(403,"Your account is not active.");
     await ref.update({...updates,name,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
-    const user=await app.auth().getUser(actor.uid);
-    await app.auth().updateUser(actor.uid,{displayName:name});
-    await app.auth().setCustomUserClaims(actor.uid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:actor.teacherId,teacherName:name,assignedClasses:actor.assignedClasses});
+    const user=await app.auth().getUser(actor.uid);await app.auth().updateUser(actor.uid,{displayName:name});
+    if(actor.role==="teacher") await app.auth().setCustomUserClaims(actor.uid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:actor.teacherId,teacherName:name,assignedClasses:actor.assignedClasses});
+    else await app.auth().setCustomUserClaims(actor.uid,{...(user.customClaims||{}),edunexaRole:"staff",schoolId,staffId:actor.staffId,staffName:name,assignedClasses:actor.assignedClasses,assignedSubjects:actor.assignedSubjects});
   } else fail(403,"This account cannot edit a school profile.");
   await audit(actor,schoolId,"profile.updated",actor.uid);
   return {saved:true};
 }
 async function issueProfilePhotoUpload(actor, schoolId, body) {
   const targetUid=actor.role==="administrator" ? cleanString(body.targetUid,128)||actor.uid : actor.uid;
-  if(actor.role!=="administrator"&&actor.role!=="teacher") fail(403,"Only school administrators and teachers can upload profile photographs.");
+  if(actor.role!=="administrator"&&actor.role!=="teacher"&&actor.role!=="staff") fail(403,"Only school administrators, teachers and staff can upload profile photographs.");
   let folder="";
   if(targetUid===actor.uid && actor.role==="administrator") folder="admin";
   else if(targetUid===actor.uid && actor.role==="teacher") folder="teachers";
+  else if(targetUid===actor.uid && actor.role==="staff") folder="staff";
   else {
     if(actor.role!=="administrator") fail(403,"Teachers may upload only their own photograph.");
     const target=await actor.db.doc("teachers/"+targetUid).get();
@@ -739,9 +736,10 @@ async function issueProfilePhotoUpload(actor, schoolId, body) {
 async function saveProfilePhoto(actor, schoolId, body) {
   const targetUid=actor.role==="administrator"?cleanString(body.targetUid,128)||actor.uid:actor.uid;
   const publicId=requireText(body.publicId,"Uploaded photograph ID",500);
-  const expected="edunexa/schools/"+schoolId+"/profiles/"+(targetUid===actor.uid?(actor.role==="administrator"?"admin":"teachers"):"teachers")+"/"+targetUid+"/";
+  const ownFolder=actor.role==="administrator"?"admin":actor.role==="teacher"?"teachers":"staff";
+  const expected="edunexa/schools/"+schoolId+"/profiles/"+(targetUid===actor.uid?ownFolder:"teachers")+"/"+targetUid+"/";
   if(!publicId.startsWith(expected)||cleanString(body.resourceType,20)!=="image"||cleanString(body.deliveryType,20)!=="authenticated") fail(403,"Photograph does not match the authorized profile.");
-  if(actor.role==="teacher"&&targetUid!==actor.uid) fail(403,"Teachers may change only their own photograph.");
+  if((actor.role==="teacher"||actor.role==="staff")&&targetUid!==actor.uid) fail(403,"You may change only your own photograph.");
   if(actor.role==="administrator"&&targetUid!==actor.uid){
     const target=await actor.db.doc("teachers/"+targetUid).get();
     if(!target.exists||target.data().schoolId!==schoolId) fail(404,"Teacher not found in this school.");
@@ -749,7 +747,8 @@ async function saveProfilePhoto(actor, schoolId, body) {
   if(actor.role==="administrator"&&targetUid===actor.uid){
     await actor.db.doc("schools/"+schoolId).set({adminProfile:{photoPath:publicId,photoUpdatedAt:admin.firestore.FieldValue.serverTimestamp()}},{merge:true});
   } else {
-    await actor.db.doc("teachers/"+targetUid).update({profilePhotoPath:publicId,photoUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
+    const collection=actor.role==="staff"?"staff":"teachers";
+    await actor.db.doc(collection+"/"+targetUid).update({profilePhotoPath:publicId,photoUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
   }
   await audit(actor,schoolId,"profile.photo_updated",targetUid);
   return {saved:true,photoUrl:profilePhotoUrl(publicId)};
@@ -787,7 +786,7 @@ async function createStaffAccount(actor, schoolId, row, app) {
     active:true,authUid:user.uid,createdBy:actor.uid,createdAt:admin.firestore.FieldValue.serverTimestamp(),
     updatedAt:admin.firestore.FieldValue.serverTimestamp()};
   try{
-    await app.auth().setCustomUserClaims(user.uid,{edunexaRole:"staff",schoolId,staffId,staffName:name,staffCategory:category});
+    await app.auth().setCustomUserClaims(user.uid,{edunexaRole:"staff",schoolId,staffId,staffName:name,staffCategory:category,assignedClasses:record.assignedClasses,assignedSubjects:record.assignedSubjects});
     await actor.db.doc("staff/"+user.uid).create(record);
   }catch(e){await app.auth().deleteUser(user.uid).catch(()=>{});throw e;}
   await audit(actor,schoolId,"staff.created",user.uid);
@@ -822,7 +821,7 @@ async function updateStaff(actor,schoolId,body,app){
     duties:cleanString(body.duties,1000),assignedClasses,assignedSubjects,
     active:body.active===false?false:true,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
   const u=await app.auth().getUser(uid);await app.auth().updateUser(uid,{displayName:name,disabled:body.active===false});
-  await app.auth().setCustomUserClaims(uid,{...(u.customClaims||{}),edunexaRole:"staff",schoolId,staffId:old.staffId,staffName:name,staffCategory:category});
+  await app.auth().setCustomUserClaims(uid,{...(u.customClaims||{}),edunexaRole:"staff",schoolId,staffId:old.staffId,staffName:name,staffCategory:category,assignedClasses,assignedSubjects});
   await audit(actor,schoolId,"staff.updated",uid);return {saved:true,name};
 }
 async function staffProfile(actor,schoolId){
@@ -919,11 +918,11 @@ export default async function handler(req, res) {
     const app = getApp();
     const actor = await authenticate(req, app);
     const { schoolId } = await resolveSchool(actor, body.schoolId);
-    if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && actor.role !== "teacher") fail(403, "Only an authorized teacher can record or submit attendance.");
+    if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && !["teacher","staff"].includes(actor.role)) fail(403, "Only an authorized teacher or assigned staff member can record or submit attendance.");
     if (["attendance.approve", "attendance.correction.review"].includes(action) && actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance or review corrections.");
-    if (actor.role === "teacher" && ["students.update","students.status","students.bulk","students.transition","students.uploadUrl","students.file.save","students.files.list","students.history","teachers.create"].includes(action)) fail(403, "Teachers may register students only in their assigned classes and cannot edit or manage existing records.");
-    if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list"].includes(action)) fail(403,"Staff accounts may access only their own profile, attendance and leave requests.");
-    if(actor.role==="teacher"&&["staff.create","staff.bulk","staff.update","staff.list","staff.attendance.list","staff.leave.review"].includes(action)) fail(403,"Teachers cannot administer staff records.");
+    if (["teacher","staff"].includes(actor.role) && ["students.update","students.status","students.bulk","students.transition","students.uploadUrl","students.file.save","students.files.list","students.history","teachers.create"].includes(action)) fail(403, "Teachers and staff may register students only in their assigned classes and cannot edit or manage existing records.");
+    if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list","students.list","students.create","attendance.create","attendance.submit","attendance.correction.request","attendance.report","profile.get","profile.update","profile.photo.uploadUrl","profile.photo.save"].includes(action)) fail(403,"Staff accounts may access only their own profile and teacher-level functions for assigned classes.");
+    if(["teacher","staff"].includes(actor.role)&&["staff.create","staff.bulk","staff.update","staff.list","staff.attendance.list","staff.leave.review","teachers.list","teachers.create"].includes(action)) fail(403,"Teachers and staff cannot administer staff or teacher records.");
     let result;
     switch (action) {
       case "staff.list": result=await listStaff(actor,schoolId); break;
@@ -970,7 +969,7 @@ export default async function handler(req, res) {
       case "students.list":
         result = await listStudents(actor, schoolId, body); break;
       case "teachers.list":
-        if (actor.role === "teacher") fail(403, "Teachers cannot view staff administration.");
+        if (actor.role === "teacher" || actor.role === "staff") fail(403, "Teachers and staff cannot view staff administration.");
         result = await listTeachers(actor, schoolId); break;
       case "teachers.create":
         result = await createTeacher(actor, schoolId, body, app); break;
