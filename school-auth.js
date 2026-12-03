@@ -31,7 +31,7 @@ form.addEventListener("submit",async e=>{
    const snap=await getDoc(doc(db,"schools",u.uid)),school=snap.exists()?snap.data():null;
    if(!school||school.ownerUid!==u.uid||String(school.adminEmail||"").toLowerCase()!==loginEmail||school.status!=="approved"){await signOut(auth);throw new Error("This account is not an approved EDUNEXA school administrator.");}
   }
-  location.replace(role==="staff"?"./staff-dashboard.html":"./school-dashboard.html");
+  location.replace("./school-dashboard.html");
  }catch(err){const map={"auth/invalid-email":"Enter a valid Staff ID or Teacher ID without extra punctuation.","auth/invalid-credential":"The ID/email or password is incorrect.","auth/user-disabled":"This account has been disabled.","auth/too-many-requests":"Too many attempts. Wait a little and try again.","auth/network-request-failed":"Network error. Check your internet connection."};showStatus(map[err.code]||err.message||"Sign-in failed.","error");}
  finally{submitButton.disabled=false;submitButton.textContent="SIGN IN →";}
 });
