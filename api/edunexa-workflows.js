@@ -15,7 +15,7 @@
  * assignment model are verified. OMNIADMIN remains read-only.
  */
 import admin from "firebase-admin";
-import { getStorage } from "firebase-admin/storage";
+import { v2 as cloudinary } from "cloudinary";
 import crypto from "node:crypto";
 
 const PROJECT_ID = "edunexa-35d82";
@@ -285,7 +285,15 @@ async function transitionStudent(actor, schoolId, body) {
   await audit(actor, schoolId, "student." + action, id);
   return { id, transition:action, className:after.className, status:after.status||"active" };
 }
-async function issueStudentUploadUrl(actor, schoolId, body, app) {
+function configureCloudinary() {
+  const cloudName = cleanString(process.env.CLOUDINARY_CLOUD_NAME, 120);
+  const apiKey = cleanString(process.env.CLOUDINARY_API_KEY, 120);
+  const apiSecret = cleanString(process.env.CLOUDINARY_API_SECRET, 180);
+  if (!cloudName || !apiKey || !apiSecret) fail(503, "Cloudinary storage is not configured. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Vercel.");
+  cloudinary.config({ cloud_name: cloudName, api_key: apiKey, api_secret: apiSecret, secure: true });
+  return { cloudName, apiKey, apiSecret };
+}
+async function issueStudentUploadUrl(actor, schoolId, body) {
   if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can upload student files.");
   const id = requireText(body.studentRecordId, "Student record ID", 128);
   const snap = await actor.db.doc("students/" + id).get();
@@ -299,34 +307,16 @@ async function issueStudentUploadUrl(actor, schoolId, body, app) {
   const maxBytes = isPhoto ? 5*1024*1024 : 10*1024*1024;
   const size = Number(body.size);
   if (!Number.isFinite(size) || size < 1 || size > maxBytes) fail(400, "File size exceeds the allowed limit.");
-  const bucketName = cleanString(process.env.EDUNEXA_STORAGE_BUCKET, 180) || (PROJECT_ID + ".firebasestorage.app");
-  const bucket = getStorage(app).bucket(bucketName);
-  // Preserve existing bucket CORS rules and add the EDUNEXA production origin
-  // for browser-based signed PUT uploads. This does not alter Firebase rules
-  // or any student records.
-  const allowedOrigin = "https://edunexa-zeta-ten.vercel.app";
-  const [bucketMetadata] = await bucket.getMetadata();
-  const corsRules = Array.isArray(bucketMetadata.cors) ? bucketMetadata.cors : [];
-  const hasUploadCors = corsRules.some(rule =>
-    Array.isArray(rule.origin) && rule.origin.includes(allowedOrigin) &&
-    Array.isArray(rule.method) && rule.method.includes("PUT")
-  );
-  if (!hasUploadCors) {
-    await bucket.setCorsConfiguration([
-      ...corsRules,
-      {
-        origin: [allowedOrigin],
-        method: ["GET", "HEAD", "PUT"],
-        responseHeader: ["Content-Type", "Authorization", "x-goog-resumable"],
-        maxAgeSeconds: 3600
-      }
-    ]);
-  }
+  const { cloudName, apiKey, apiSecret } = configureCloudinary();
   const fileId = crypto.randomUUID();
-  const objectPath = "schools/" + schoolId + "/students/" + id + "/" + (isPhoto ? "photo/" : "documents/") + fileId + "-" + name;
-  const file = bucket.file(objectPath);
-  const [uploadUrl] = await file.getSignedUrl({ version:"v4", action:"write", expires:Date.now()+10*60*1000, contentType });
-  return { uploadUrl, objectPath, fileId, expiresInSeconds:600, maxBytes };
+  const resourceType = isPhoto ? "image" : "raw";
+  const extension = name.includes(".") ? name.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g,"") : "";
+  const publicIdBase = "edunexa/schools/" + schoolId + "/students/" + id + "/" + (isPhoto ? "photos/" : "documents/") + fileId;
+  const publicId = isPhoto || !extension ? publicIdBase : publicIdBase + "." + extension;
+  const timestamp = Math.floor(Date.now()/1000);
+  const signedParams = { public_id: publicId, timestamp, type: "authenticated" };
+  const signature = cloudinary.utils.api_sign_request(signedParams, apiSecret);
+  return { cloudName, apiKey, timestamp, signature, publicId, resourceType, deliveryType:"authenticated", fileId, maxBytes };
 }
 async function saveStudentFile(actor, schoolId, body) {
   if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can manage student files.");
@@ -334,24 +324,28 @@ async function saveStudentFile(actor, schoolId, body) {
   const studentRef = actor.db.doc("students/" + id);
   const studentSnap = await studentRef.get();
   if (!studentSnap.exists || studentSnap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
-  const objectPath = requireText(body.objectPath, "Uploaded file path", 500);
-  if (!objectPath.startsWith("schools/" + schoolId + "/students/" + id + "/")) fail(403, "File path does not belong to this student.");
+  const publicId = requireText(body.publicId, "Uploaded file ID", 500);
   const kind = cleanString(body.kind,20).toLowerCase();
   if (!["photo","document"].includes(kind)) fail(400, "Invalid student file category.");
+  const expectedPrefix = "edunexa/schools/" + schoolId + "/students/" + id + "/" + (kind === "photo" ? "photos/" : "documents/");
+  if (!publicId.startsWith(expectedPrefix)) fail(403, "Uploaded file does not belong to this student.");
+  const resourceType = kind === "photo" ? "image" : "raw";
+  if (cleanString(body.resourceType,20) !== resourceType || cleanString(body.deliveryType,20) !== "authenticated") fail(400, "Invalid secure file settings.");
   const file = {
     fileId:requireText(body.fileId,"File ID",80), name:requireText(body.fileName,"File name",180),
     contentType:requireText(body.contentType,"File type",100), size:Number(body.size),
-    objectPath, kind, label:cleanString(body.label,80),
-    uploadedBy:actor.uid, uploadedAt:admin.firestore.FieldValue.serverTimestamp()
+    publicId, resourceType, deliveryType:"authenticated", format:cleanString(body.format,20),
+    kind, label:cleanString(body.label,80), uploadedBy:actor.uid,
+    uploadedAt:admin.firestore.FieldValue.serverTimestamp()
   };
   if (!Number.isFinite(file.size) || file.size < 1 || file.size > (kind==="photo"?5:10)*1024*1024) fail(400, "Invalid file size.");
   const fileRef = studentRef.collection("files").doc(file.fileId);
   await fileRef.create(file);
-  if (kind === "photo") await studentRef.update({ photoPath:objectPath, photoUpdatedAt:admin.firestore.FieldValue.serverTimestamp() });
+  if (kind === "photo") await studentRef.update({ photoPath:publicId, photoUpdatedAt:admin.firestore.FieldValue.serverTimestamp() });
   await audit(actor, schoolId, "student.file_uploaded", id);
   return { fileId:file.fileId, kind, name:file.name, saved:true };
 }
-async function studentFileDownloadUrl(actor, schoolId, body, app) {
+async function studentFileDownloadUrl(actor, schoolId, body) {
   const id=requireText(body.studentRecordId,"Student record ID",128);
   const fileId=requireText(body.fileId,"File ID",80);
   const studentRef=actor.db.doc("students/"+id), snap=await studentRef.get();
@@ -359,8 +353,13 @@ async function studentFileDownloadUrl(actor, schoolId, body, app) {
   if(actor.role==="teacher"&&!actor.assignedClasses.includes(snap.data().className)) fail(403,"You are not assigned to this student's class.");
   const fileSnap=await studentRef.collection("files").doc(fileId).get();
   if(!fileSnap.exists) fail(404,"Student file not found.");
-  const data=fileSnap.data(), bucketName=cleanString(process.env.EDUNEXA_STORAGE_BUCKET,180)||(PROJECT_ID+".firebasestorage.app");
-  const [url]=await getStorage(app).bucket(bucketName).file(data.objectPath).getSignedUrl({version:"v4",action:"read",expires:Date.now()+5*60*1000});
+  const data=fileSnap.data();
+  const { apiSecret } = configureCloudinary();
+  const url = cloudinary.utils.private_download_url(data.publicId, data.format || undefined, {
+    resource_type:data.resourceType || (data.kind === "photo" ? "image" : "raw"),
+    type:"authenticated",
+    expires_at:Math.floor(Date.now()/1000)+300
+  });
   return {url,expiresInSeconds:300,name:data.name||""};
 }
 async function listStudentFiles(actor, schoolId, body) {
@@ -693,13 +692,13 @@ export default async function handler(req, res) {
       case "students.transition":
         result = await transitionStudent(actor, schoolId, body); break;
       case "students.uploadUrl":
-        result = await issueStudentUploadUrl(actor, schoolId, body, app); break;
+        result = await issueStudentUploadUrl(actor, schoolId, body); break;
       case "students.file.save":
         result = await saveStudentFile(actor, schoolId, body); break;
       case "students.files.list":
         result = await listStudentFiles(actor, schoolId, body); break;
       case "students.file.downloadUrl":
-        result = await studentFileDownloadUrl(actor, schoolId, body, app); break;
+        result = await studentFileDownloadUrl(actor, schoolId, body); break;
       case "students.list":
         result = await listStudents(actor, schoolId, body); break;
       case "teachers.list":
