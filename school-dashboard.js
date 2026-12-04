@@ -61,7 +61,7 @@ async function loadSchoolSettings(){
  await loadOwnProfile();
  const d=await api("school.preferences.get"),p=d.preferences||{};
  $("settingSchoolName").value=d.schoolName;$("settingAdminName").value=d.adminName;$("settingAdminEmail").value=d.adminEmail;$("settingAdminId").value=d.administratorId;
- $("preferenceSession").value=p.academicSession||"2026/2027";$("preferenceDateFormat").value=p.dateFormat||"DD/MM/YYYY";$("preferenceTimezone").value=p.timezone||"Africa/Lagos";
+ $("preferenceSession").value=p.academicSession||"2026/2027";$("preferenceDateFormat").value=p.dateFormat||"DD/MM/YYYY";$("preferenceTimezone").value=p.timezone||"Africa/Lagos";$("attendanceStartTime").value=p.attendanceStartTime||"08:00";$("attendanceClosingTime").value=p.attendanceClosingTime||"15:00";
 }
 $("refreshOverview").addEventListener("click",()=>loadOverview().catch(e=>alert(e.message)));
 $("refreshFullDashboard").addEventListener("click",async()=>{
@@ -79,7 +79,7 @@ $("refreshFullDashboard").addEventListener("click",async()=>{
  if(failed.length){setDashboardText("overviewNote","Some dashboard sections could not refresh: "+failed.join(" | "));}
  else setDashboardText("overviewNote","All dashboard sections refreshed successfully at "+new Date().toLocaleTimeString("en-NG",{timeZone:"Africa/Lagos",hour:"2-digit",minute:"2-digit"})+" WAT.");
 });
-$("schoolPreferencesForm").addEventListener("submit",async e=>{e.preventDefault();const b=$("saveSchoolPreferences");b.disabled=true;$("preferencesStatus").textContent="Saving preferences securely…";try{await api("school.preferences.save",{academicSession:$("preferenceSession").value.trim(),dateFormat:$("preferenceDateFormat").value,timezone:$("preferenceTimezone").value});$("preferencesStatus").textContent="Preferences saved successfully.";}catch(err){$("preferencesStatus").textContent=err.message;}finally{b.disabled=false;}});
+$("schoolPreferencesForm").addEventListener("submit",async e=>{e.preventDefault();const b=$("saveSchoolPreferences");b.disabled=true;$("preferencesStatus").textContent="Saving preferences securely…";try{await api("school.preferences.save",{academicSession:$("preferenceSession").value.trim(),dateFormat:$("preferenceDateFormat").value,timezone:$("preferenceTimezone").value,attendanceStartTime:$("attendanceStartTime").value,attendanceClosingTime:$("attendanceClosingTime").value});$("preferencesStatus").textContent="Preferences saved successfully.";}catch(err){$("preferencesStatus").textContent=err.message;}finally{b.disabled=false;}});
 $("sendAdminPasswordReset").addEventListener("click",async()=>{if(!currentUser||!currentUser.email)return;const out=$("accountSecurityStatus");out.textContent="Requesting a secure password reset email…";try{await sendPasswordResetEmail(auth,currentUser.email);out.textContent="Password reset email requested. Check the administrator email inbox.";}catch(err){out.textContent=err.message||"Password reset could not be requested.";}});
 
 
@@ -239,6 +239,7 @@ onAuthStateChanged(auth,async user=>{
       if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=false;
       if($("attendanceApprovalPanel"))$("attendanceApprovalPanel").hidden=true;
        if($("attendanceCorrectionReviewPanel"))$("attendanceCorrectionReviewPanel").hidden=true;
+       if($("attendanceCorrectionRequestPanel"))$("attendanceCorrectionRequestPanel").hidden=false;
       $("approveAttendance").hidden=true;
       notice((isStaff?"Staff":"Teacher")+" account verified. Loading students in your assigned classes…");
     }else{
@@ -255,6 +256,7 @@ onAuthStateChanged(auth,async user=>{
       if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=true;
       if($("attendanceApprovalPanel"))$("attendanceApprovalPanel").hidden=false;
        if($("attendanceCorrectionReviewPanel"))$("attendanceCorrectionReviewPanel").hidden=false;
+       if($("attendanceCorrectionRequestPanel"))$("attendanceCorrectionRequestPanel").hidden=true;
       notice("Administrator verified. Loading your school's student records…");
     }
     await withTimeout(loadStudents(),20000,"Your account is valid, but loading student records timed out. Please refresh and try again.");
