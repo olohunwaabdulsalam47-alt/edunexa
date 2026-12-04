@@ -479,13 +479,26 @@ async function createAttendance(actor, schoolId, body) {
   if (!["teacher","staff"].includes(actor.role) || !actor.assignedClasses.includes(className)) fail(403, "You are not authorized to mark attendance for this class.");
   if (!Array.isArray(body.entries) || body.entries.length < 1 || body.entries.length > 300) fail(400, "Attendance must contain between 1 and 300 student entries.");
   const seen = new Set();
+  const preferences = (await actor.db.doc("schools/" + schoolId).get()).data()?.dashboardPreferences || {};
+  const schoolStart = preferences.attendanceStartTime || "08:00";
+  const schoolClose = preferences.attendanceClosingTime || "15:00";
+  const graceMinutes = Number.isInteger(Number(preferences.attendanceLateGraceMinutes)) ? Math.min(Math.max(Number(preferences.attendanceLateGraceMinutes),0),180) : 15;
+  const toMinutes = value => { const [h,m]=value.split(":").map(Number); return h*60+m; };
+  const lateThreshold = toMinutes(schoolStart) + graceMinutes;
+  const closingMinutes = toMinutes(schoolClose);
   const entries = body.entries.map(entry => {
     const studentRecordId = requireText(entry?.studentRecordId, "Student record ID", 128);
     if (seen.has(studentRecordId)) fail(400, "Duplicate student in attendance list.");
     seen.add(studentRecordId);
-    const status = cleanString(entry?.status, 24).toLowerCase();
+    let status = cleanString(entry?.status, 24).toLowerCase();
     if (!ATTENDANCE_STATUSES.has(status)) fail(400, "Invalid attendance status.");
-    return { studentRecordId, status, note: cleanString(entry?.note, 240) };
+    const arrivalTime=cleanString(entry?.arrivalTime,5),departureTime=cleanString(entry?.departureTime,5);
+    if((arrivalTime&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(arrivalTime))||(departureTime&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(departureTime))) fail(400,"Arrival and departure times must use HH:MM.");
+    const lateDetected=!!arrivalTime&&["present","late"].includes(status)&&toMinutes(arrivalTime)>lateThreshold;
+    const earlyDepartureDetected=!!departureTime&&["present","late","left_early"].includes(status)&&toMinutes(departureTime)<closingMinutes;
+    if(lateDetected)status="late";
+    else if(earlyDepartureDetected&&status==="present")status="left_early";
+    return { studentRecordId, status, arrivalTime, departureTime, lateDetected, earlyDepartureDetected, note: cleanString(entry?.note, 240) };
   });
   const refs = entries.map(e => actor.db.doc("students/" + e.studentRecordId));
   const docs = await actor.db.getAll(...refs);
