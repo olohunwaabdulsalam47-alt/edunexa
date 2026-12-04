@@ -946,16 +946,23 @@ async function saveDashboardPreferences(actor, schoolId, body) {
   if (!["DD/MM/YYYY","MM/DD/YYYY","YYYY-MM-DD"].includes(dateFormat)) fail(400, "Choose a supported date format.");
   const timezone = cleanString(body.timezone, 64);
   if (!["Africa/Lagos","UTC","Africa/Accra"].includes(timezone)) fail(400, "Choose a supported time zone.");
+  const current = (await actor.db.doc("schools/" + schoolId).get()).data()?.dashboardPreferences || {};
+  const attendanceStartTime = cleanString(body.attendanceStartTime, 5) || current.attendanceStartTime || "08:00";
+  const attendanceClosingTime = cleanString(body.attendanceClosingTime, 5) || current.attendanceClosingTime || "15:00";
+  if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(attendanceStartTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(attendanceClosingTime)) fail(400, "Attendance times must use HH:MM.");
+  if (attendanceClosingTime <= attendanceStartTime) fail(400, "Attendance closing time must be later than the school start time.");
   const ref = actor.db.doc("schools/" + schoolId);
   await ref.update({
     "dashboardPreferences.academicSession": academicSession,
     "dashboardPreferences.dateFormat": dateFormat,
     "dashboardPreferences.timezone": timezone,
+    "dashboardPreferences.attendanceStartTime": attendanceStartTime,
+    "dashboardPreferences.attendanceClosingTime": attendanceClosingTime,
     dashboardPreferencesUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
     dashboardPreferencesUpdatedBy: actor.uid
   });
   await audit(actor, schoolId, "school.preferences_updated", schoolId);
-  return { academicSession, dateFormat, timezone, saved: true };
+  return { academicSession, dateFormat, timezone, attendanceStartTime, attendanceClosingTime, saved: true };
 }
 
 export default async function handler(req, res) {
@@ -975,7 +982,7 @@ export default async function handler(req, res) {
     if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && !["teacher","staff"].includes(actor.role)) fail(403, "Only an authorized teacher or assigned staff member can record or submit attendance.");
     if (["attendance.approve", "attendance.correction.review"].includes(action) && actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance or review corrections.");
     if (["teacher","staff"].includes(actor.role) && ["students.update","students.status","students.bulk","students.transition","students.uploadUrl","students.file.save","students.files.list","students.history","teachers.create"].includes(action)) fail(403, "Teachers and staff may register students only in their assigned classes and cannot edit or manage existing records.");
-    if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list","students.list","students.create","attendance.create","attendance.submit","attendance.correction.request","attendance.report","profile.get","profile.update","profile.photo.uploadUrl","profile.photo.save"].includes(action)) fail(403,"Staff accounts may access only their own profile and teacher-level functions for assigned classes.");
+    if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list","students.list","students.create","attendance.create","attendance.submit","attendance.correction.request","attendance.correction.sessions","attendance.corrections.list","attendance.report","profile.get","profile.update","profile.photo.uploadUrl","profile.photo.save"].includes(action)) fail(403,"Staff accounts may access only their own profile and teacher-level functions for assigned classes.");
     if(["teacher","staff"].includes(actor.role)&&["staff.create","staff.bulk","staff.update","staff.list","staff.attendance.list","staff.leave.review","teachers.list","teachers.create"].includes(action)) fail(403,"Teachers and staff cannot administer staff or teacher records.");
     let result;
     switch (action) {
