@@ -983,8 +983,10 @@ async function saveDashboardPreferences(actor, schoolId, body) {
   const current = (await actor.db.doc("schools/" + schoolId).get()).data()?.dashboardPreferences || {};
   const attendanceStartTime = cleanString(body.attendanceStartTime, 5) || current.attendanceStartTime || "08:00";
   const attendanceClosingTime = cleanString(body.attendanceClosingTime, 5) || current.attendanceClosingTime || "15:00";
+  const attendanceLateGraceMinutes = body.attendanceLateGraceMinutes===undefined ? (Number.isInteger(Number(current.attendanceLateGraceMinutes))?Number(current.attendanceLateGraceMinutes):15) : Number(body.attendanceLateGraceMinutes);
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(attendanceStartTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(attendanceClosingTime)) fail(400, "Attendance times must use HH:MM.");
   if (attendanceClosingTime <= attendanceStartTime) fail(400, "Attendance closing time must be later than the school start time.");
+  if (!Number.isInteger(attendanceLateGraceMinutes) || attendanceLateGraceMinutes<0 || attendanceLateGraceMinutes>180) fail(400,"Late grace period must be between 0 and 180 minutes.");
   const ref = actor.db.doc("schools/" + schoolId);
   await ref.update({
     "dashboardPreferences.academicSession": academicSession,
@@ -992,11 +994,12 @@ async function saveDashboardPreferences(actor, schoolId, body) {
     "dashboardPreferences.timezone": timezone,
     "dashboardPreferences.attendanceStartTime": attendanceStartTime,
     "dashboardPreferences.attendanceClosingTime": attendanceClosingTime,
+    "dashboardPreferences.attendanceLateGraceMinutes": attendanceLateGraceMinutes,
     dashboardPreferencesUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
     dashboardPreferencesUpdatedBy: actor.uid
   });
   await audit(actor, schoolId, "school.preferences_updated", schoolId);
-  return { academicSession, dateFormat, timezone, attendanceStartTime, attendanceClosingTime, saved: true };
+  return { academicSession, dateFormat, timezone, attendanceStartTime, attendanceClosingTime, attendanceLateGraceMinutes, saved: true };
 }
 
 export default async function handler(req, res) {
