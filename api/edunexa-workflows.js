@@ -630,7 +630,15 @@ async function listAttendanceCorrections(actor, schoolId) {
 async function listPendingAttendance(actor, schoolId) {
   if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can review pending attendance.");
   const snap = await actor.db.collection("attendanceSessions").where("schoolId", "==", schoolId).where("state", "==", "submitted").limit(200).get();
-  return snap.docs.map(doc => { const d=doc.data(); return { sessionId:doc.id, date:d.date||"", className:d.className||"", subject:d.subject||"", entryCount:Array.isArray(d.entries)?d.entries.length:0 }; }).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const rows = await Promise.all(snap.docs.map(async doc => {
+    const d=doc.data(), entries=Array.isArray(d.entries)?d.entries:[];
+    const refs=entries.map(e=>actor.db.doc("students/"+e.studentRecordId));
+    const studentDocs=refs.length?await actor.db.getAll(...refs):[];
+    const byId=new Map(studentDocs.map(s=>[s.id,s.exists?s.data():{}]));
+    return { sessionId:doc.id,date:d.date||"",className:d.className||"",subject:d.subject||"",entryCount:entries.length,
+      entries:entries.map(e=>({name:byId.get(e.studentRecordId)?.name||"Student record",studentId:byId.get(e.studentRecordId)?.studentId||"",status:e.status||""})) };
+  }));
+  return rows.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 }
 async function attendanceReport(actor, schoolId, body) {
   const from = requireText(body.from, "Start date", 10);
