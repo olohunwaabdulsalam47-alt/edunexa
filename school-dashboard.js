@@ -189,7 +189,7 @@ function renderLeaveRequestRows(rows, pendingOnly=false){
  const shown=pendingOnly?rows.filter(x=>x.status==="pending"):rows;
  return shown.length?shown.map(x=>'<div class="review-row"><strong>'+esc(x.name)+' · '+esc(x.staffId)+'</strong><p>'+esc(x.from)+' to '+esc(x.to)+' · '+esc(x.reason)+'</p><span class="pill">'+esc(x.status)+'</span>'+(x.status==="pending"?' <button class="btn small" data-leave-review="approve" data-leave-id="'+esc(x.id)+'">Approve</button> <button class="btn danger small" data-leave-review="reject" data-leave-id="'+esc(x.id)+'">Reject</button>':'')+'</div>').join(""):'<p class="empty">'+(pendingOnly?'There are no unapproved leave requests. New pending requests will appear here.':'No leave requests yet.')+'</p>';
 }
-async function loadAdminLeaveRequests(){const rows=await api("staff.leave.list");$("adminLeaveList").innerHTML=renderLeaveRequestRows(rows);$("dashboardPendingLeaveList").innerHTML=renderLeaveRequestRows(rows,true);}
+async function loadAdminLeaveRequests(){const rows=await api("staff.leave.list");$("adminLeaveList").innerHTML=renderLeaveRequestRows(rows);}
 async function handleAdminLeaveReview(e){const b=e.target.closest("[data-leave-review]");if(!b)return;const note=prompt("Optional review note:","");if(note===null)return;try{await api("staff.leave.review",{requestId:b.dataset.leaveId,decision:b.dataset.leaveReview,note});await loadAdminLeaveRequests();}catch(err){alert(err.message);}}
 $("adminLeaveList").addEventListener("click",handleAdminLeaveReview);
 $("dashboardPendingLeaveList").addEventListener("click",handleAdminLeaveReview);$("refreshStaff").addEventListener("click",()=>loadStaff().catch(e=>alert(e.message)));
@@ -275,7 +275,7 @@ onAuthStateChanged(auth,async user=>{
     }
     await withTimeout(loadStudents(),20000,"Your account is valid, but loading student records timed out. Please refresh and try again.");
     await restoreOfflineAttendanceDraft().catch(e=>{$("offlineAttendanceStatus").textContent=e.message;});
-    if(currentRole==="administrator"){await loadTeachers().catch(()=>{});await loadStaff().catch(()=>{});await loadPendingAttendance().catch(e=>{$("pendingAttendanceTable").innerHTML="<tr><td colspan=\"5\" class=\"empty\">Could not load pending attendance: "+esc(e.message)+"</td></tr>";});await loadOverview().catch(e=>{$("overviewNote").textContent=e.message;});await loadAdminLeaveRequests().catch(e=>{$("dashboardPendingLeaveList").textContent=e.message;});notice("CONNECTED — Administrator verified. You can review and approve teacher-submitted attendance.");}
+    if(currentRole==="administrator"){await loadTeachers().catch(()=>{});await loadStaff().catch(()=>{});await loadPendingAttendance().catch(e=>{$("pendingAttendanceTable").innerHTML="<tr><td colspan=\"5\" class=\"empty\">Could not load pending attendance: "+esc(e.message)+"</td></tr>";});await loadOverview().catch(e=>{$("overviewNote").textContent=e.message;});await loadAdminLeaveRequests().catch(e=>notice("Staff leave requests could not load: "+e.message,true));notice("CONNECTED — Administrator verified. You can review and approve teacher-submitted attendance.");}
     else {notice("CONNECTED — "+(currentRole==="staff"?"Staff":"Teacher")+" verified. Attendance and student registration are limited to your assigned classes.");showPage("attendance");}
   }catch(err){
     notice("Secure workspace error: "+(err&&err.message?err.message:"An unexpected verification error occurred."),true);
