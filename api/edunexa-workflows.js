@@ -564,7 +564,9 @@ async function requestCorrection(actor, schoolId, body) {
   const session = await sessionRef.get();
   if (!session.exists || session.data().schoolId !== schoolId || session.data().state !== "approved") fail(404, "Approved attendance session not found.");
   if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(session.data().className)) fail(403, "You are not assigned to this class.");
-  if (!session.data().entries.some(e => e.studentRecordId === studentRecordId)) fail(404, "Student is not part of this attendance session.");
+  const existingEntry=session.data().entries.find(e=>e.studentRecordId===studentRecordId);
+  if (!existingEntry) fail(404, "Student is not part of this attendance session.");
+  if (existingEntry.status===requestedStatus) fail(409, "The requested status is already recorded for this student.");
   const ref = actor.db.collection("attendanceCorrections").doc();
   await ref.create({
     schoolId, sessionId, studentRecordId, requestedStatus, reason,
