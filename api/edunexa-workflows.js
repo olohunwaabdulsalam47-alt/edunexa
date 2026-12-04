@@ -660,6 +660,32 @@ async function attendanceReport(actor, schoolId, body) {
   return { from, to, sessions, totals, records, note: "Report includes approved attendance sessions only; maximum 500 sessions." };
 }
 
+async function attendanceAnalytics(actor, schoolId, body) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can view attendance analytics.");
+  const from=requireText(body.from,"Start date",10),to=requireText(body.to,"End date",10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to) fail(400,"Provide a valid date range.");
+  const snap=await actor.db.collection("attendanceSessions").where("schoolId","==",schoolId).where("state","==","approved").where("date",">=",from).where("date","<=",to).limit(500).get();
+  const totals={present:0,absent:0,late:0,excused:0,left_early:0};
+  const classes=new Map(), anomalies=[], duplicateKeys=new Map();
+  for(const doc of snap.docs){
+    const s=doc.data(),entries=Array.isArray(s.entries)?s.entries:[];
+    const counts={present:0,absent:0,late:0,excused:0,left_early:0};
+    for(const e of entries){if(Object.hasOwn(totals,e.status)){totals[e.status]++;counts[e.status]++;}}
+    const className=cleanString(s.className,80)||"Unassigned";
+    if(!classes.has(className))classes.set(className,{className,sessions:0,students:0,present:0,absent:0,late:0,excused:0,left_early:0});
+    const c=classes.get(className);c.sessions++;c.students+=entries.length;
+    for(const key of Object.keys(counts)){c[key]+=counts[key];}
+    const key=[s.date||"",className,cleanString(s.subject,100).toLowerCase()].join("|");
+    duplicateKeys.set(key,(duplicateKeys.get(key)||0)+1);
+    const counted=counts.present+counts.absent+counts.late+counts.excused+counts.left_early;
+    const attendanceRate=counted?Math.round(((counts.present+counts.late)/counted)*100):0;
+    if(counted>=5&&attendanceRate<50)anomalies.push({date:s.date||"",className,subject:s.subject||"",type:"low_attendance",reason:"Fewer than half of recorded students were present or late ("+attendanceRate+"%).",records:counted});
+    if(counted>=5&&counts.left_early/counted>=0.3)anomalies.push({date:s.date||"",className,subject:s.subject||"",type:"early_departure_spike",reason:"At least 30% of entries were marked Left Early.",records:counted});
+  }
+  for(const [key,count] of duplicateKeys){if(count>1){const [date,className,subject]=key.split("|");anomalies.push({date,className,subject,type:"possible_duplicate_session",reason:"More than one approved session exists for the same date, class and subject.",records:count});}}
+  const classStats=[...classes.values()].map(c=>({...c,attendanceRate:c.students?Math.round(((c.present+c.late)/c.students)*100):0})).sort((a,b)=>a.className.localeCompare(b.className));
+  return {from,to,sessions:snap.size,totals,classStats,anomalies:anomalies.slice(0,100),note:"Advisory indicators only. Low rates and repeated sessions require human review; they do not prove an error."};
+}
 async function dashboardOverview(actor, schoolId) {
   if (actor.role !== "administrator") fail(403, "Only the school administrator can view this dashboard overview.");
   const [studentSnap, teacherSnap, staffTeacherSnap, pendingSnap, activitySnap] = await Promise.all([
@@ -1058,6 +1084,8 @@ export default async function handler(req, res) {
         result = await listAttendanceCorrections(actor, schoolId); break;
       case "attendance.report":
         result = await attendanceReport(actor, schoolId, body); break;
+      case "attendance.analytics":
+        result = await attendanceAnalytics(actor, schoolId, body); break;
       default:
         fail(400, "Unsupported workflow action.");
     }
