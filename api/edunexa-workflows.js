@@ -592,6 +592,41 @@ async function reviewCorrection(actor, schoolId, body) {
   await audit(actor, schoolId, "attendance.correction_" + (decision === "approve" ? "approved" : "rejected"), correctionId);
   return { correctionId, status: decision === "approve" ? "approved" : "rejected" };
 }
+async function listCorrectionSessions(actor, schoolId, body) {
+  const requestedId = cleanString(body.sessionId, 128);
+  if (requestedId) {
+    const snap = await actor.db.doc("attendanceSessions/" + requestedId).get();
+    if (!snap.exists || snap.data().schoolId !== schoolId || snap.data().state !== "approved") fail(404, "Approved attendance session not found.");
+    const session = snap.data();
+    if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(session.className)) fail(403, "You are not assigned to this class.");
+    const entries = Array.isArray(session.entries) ? session.entries : [];
+    const refs = entries.map(e => actor.db.doc("students/" + e.studentRecordId));
+    const docs = refs.length ? await actor.db.getAll(...refs) : [];
+    const byId = new Map(docs.map(d => [d.id, d.exists ? d.data() : null]));
+    return { sessionId:requestedId, entries:entries.map(e => ({ studentRecordId:e.studentRecordId, name:byId.get(e.studentRecordId)?.name || "Student record", studentId:byId.get(e.studentRecordId)?.studentId || "", status:e.status || "" })) };
+  }
+  const snap = await actor.db.collection("attendanceSessions").where("schoolId","==",schoolId).where("state","==","approved").limit(100).get();
+  return snap.docs.map(d => ({ sessionId:d.id, date:d.data().date||"", className:d.data().className||"", subject:d.data().subject||"" }))
+    .filter(x => !["teacher","staff"].includes(actor.role) || actor.assignedClasses.includes(x.className))
+    .sort((a,b) => String(b.date).localeCompare(String(a.date)));
+}
+async function listAttendanceCorrections(actor, schoolId) {
+  const snap = await actor.db.collection("attendanceCorrections").where("schoolId","==",schoolId).limit(300).get();
+  let rows = snap.docs.map(d => ({ id:d.id, ...d.data(), requestedAt:d.data().requestedAt?.toDate?.().toISOString?.() || "", reviewedAt:d.data().reviewedAt?.toDate?.().toISOString?.() || "" }));
+  if (["teacher","staff"].includes(actor.role)) rows = rows.filter(x => x.requestedBy === actor.uid);
+  const sessionIds = [...new Set(rows.map(x=>x.sessionId).filter(Boolean))];
+  const studentIds = [...new Set(rows.map(x=>x.studentRecordId).filter(Boolean))];
+  const sessionDocs = sessionIds.length ? await actor.db.getAll(...sessionIds.map(id=>actor.db.doc("attendanceSessions/"+id))) : [];
+  const studentDocs = studentIds.length ? await actor.db.getAll(...studentIds.map(id=>actor.db.doc("students/"+id))) : [];
+  const sessions = new Map(sessionDocs.map(d=>[d.id,d.exists?d.data():{}]));
+  const students = new Map(studentDocs.map(d=>[d.id,d.exists?d.data():{}]));
+  return rows.map(x=>{
+    const session=sessions.get(x.sessionId)||{};
+    const entry=(session.entries||[]).find(e=>e.studentRecordId===x.studentRecordId)||{};
+    const student=students.get(x.studentRecordId)||{};
+    return { ...x, date:session.date||"", className:session.className||"", studentName:student.name||"Student record", studentId:student.studentId||"", currentStatus:entry.status||x.previousStatus||"" };
+  }).sort((a,b)=>String(b.requestedAt).localeCompare(String(a.requestedAt)));
+}
 async function listPendingAttendance(actor, schoolId) {
   if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can review pending attendance.");
   const snap = await actor.db.collection("attendanceSessions").where("schoolId", "==", schoolId).where("state", "==", "submitted").limit(200).get();
@@ -606,12 +641,23 @@ async function attendanceReport(actor, schoolId, body) {
     .where("date", ">=", from).where("date", "<=", to).limit(500).get();
   const totals = { present: 0, absent: 0, late: 0, excused: 0, left_early: 0 };
   let sessions = 0;
+  const records = [];
   for (const doc of snap.docs) {
-    if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(doc.data().className)) continue;
+    const session = doc.data();
+    if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(session.className)) continue;
     sessions++;
-    for (const entry of doc.data().entries || []) if (Object.hasOwn(totals, entry.status)) totals[entry.status]++;
+    const entries = Array.isArray(session.entries) ? session.entries : [];
+    const refs = entries.map(e => actor.db.doc("students/" + e.studentRecordId));
+    const studentDocs = refs.length ? await actor.db.getAll(...refs) : [];
+    const studentMap = new Map(studentDocs.map(d=>[d.id,d.exists?d.data():{}]));
+    for (const entry of entries) {
+      if (Object.hasOwn(totals, entry.status)) totals[entry.status]++;
+      const student = studentMap.get(entry.studentRecordId) || {};
+      records.push({ date:session.date||"", className:session.className||"", subject:session.subject||"",
+        studentId:student.studentId||"", studentName:student.name||"Student record", status:entry.status||"" });
+    }
   }
-  return { from, to, sessions, totals, note: "Report includes approved attendance sessions only; maximum 500 sessions." };
+  return { from, to, sessions, totals, records, note: "Report includes approved attendance sessions only; maximum 500 sessions." };
 }
 
 async function dashboardOverview(actor, schoolId) {
@@ -999,6 +1045,10 @@ export default async function handler(req, res) {
         result = await requestCorrection(actor, schoolId, body); break;
       case "attendance.correction.review":
         result = await reviewCorrection(actor, schoolId, body); break;
+      case "attendance.correction.sessions":
+        result = await listCorrectionSessions(actor, schoolId, body); break;
+      case "attendance.corrections.list":
+        result = await listAttendanceCorrections(actor, schoolId); break;
       case "attendance.report":
         result = await attendanceReport(actor, schoolId, body); break;
       default:
