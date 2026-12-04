@@ -949,7 +949,7 @@ async function saveDashboardPreferences(actor, schoolId, body) {
   const current = (await actor.db.doc("schools/" + schoolId).get()).data()?.dashboardPreferences || {};
   const attendanceStartTime = cleanString(body.attendanceStartTime, 5) || current.attendanceStartTime || "08:00";
   const attendanceClosingTime = cleanString(body.attendanceClosingTime, 5) || current.attendanceClosingTime || "15:00";
-  if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(attendanceStartTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(attendanceClosingTime)) fail(400, "Attendance times must use HH:MM.");
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(attendanceStartTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(attendanceClosingTime)) fail(400, "Attendance times must use HH:MM.");
   if (attendanceClosingTime <= attendanceStartTime) fail(400, "Attendance closing time must be later than the school start time.");
   const ref = actor.db.doc("schools/" + schoolId);
   await ref.update({
