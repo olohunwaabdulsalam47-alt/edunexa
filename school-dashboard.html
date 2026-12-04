@@ -673,6 +673,8 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
       <div class="field"><label for="preferenceSession">Academic Session</label><input id="preferenceSession" required maxlength="20" placeholder="2026/2027" pattern="[0-9]{4}/[0-9]{4}"></div>
       <div class="field"><label for="preferenceDateFormat">Date Format</label><select id="preferenceDateFormat"><option>DD/MM/YYYY</option><option>MM/DD/YYYY</option><option>YYYY-MM-DD</option></select></div>
       <div class="field"><label for="preferenceTimezone">Time Zone</label><select id="preferenceTimezone"><option value="Africa/Lagos">West Africa Time — Lagos</option><option value="Africa/Accra">Greenwich Mean Time — Accra</option><option value="UTC">UTC</option></select></div>
+      <div class="field"><label for="attendanceStartTime">School attendance start time</label><input id="attendanceStartTime" type="time" value="08:00" required></div>
+      <div class="field"><label for="attendanceClosingTime">Attendance closing time</label><input id="attendanceClosingTime" type="time" value="15:00" required></div>
       <div class="field full"><button class="btn" id="saveSchoolPreferences" type="submit">Save Preferences</button><p class="help" id="preferencesStatus" role="status" aria-live="polite"></p></div>
     </form>
   </div>
