@@ -511,10 +511,11 @@ async function createAttendance(actor, schoolId, body) {
   const operationId = cleanString(body.operationId, 100);
   if (operationId && !/^[A-Za-z0-9_-]{8,100}$/.test(operationId)) fail(400, "Invalid operation ID.");
   const operationRef = operationId ? actor.db.doc("attendanceOperationIds/" + crypto.createHash("sha256").update(schoolId + ":" + operationId).digest("hex")) : null;
+  let existingSessionId = "";
   await actor.db.runTransaction(async tx => {
     if (operationRef) {
       const prior = await tx.get(operationRef);
-      if (prior.exists) fail(409, "This attendance operation has already been recorded.");
+      if (prior.exists) { existingSessionId = prior.data().sessionId || ""; return; }
       tx.create(operationRef, { schoolId, sessionId: sessionRef.id, createdAt: admin.firestore.FieldValue.serverTimestamp() });
     }
     tx.create(sessionRef, {
@@ -524,6 +525,7 @@ async function createAttendance(actor, schoolId, body) {
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     });
   });
+  if(existingSessionId) return { sessionId:existingSessionId, state:"draft", duplicate:true };
   await audit(actor, schoolId, "attendance.session_created", sessionRef.id);
   return { sessionId: sessionRef.id, state: "draft", entryCount: entries.length };
 }
