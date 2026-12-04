@@ -660,7 +660,7 @@ async function attendanceReport(actor, schoolId, body) {
   const snap = await actor.db.collection("attendanceSessions")
     .where("schoolId", "==", schoolId).where("state", "==", "approved")
     .where("date", ">=", from).where("date", "<=", to).limit(500).get();
-  const totals = { present: 0, absent: 0, late: 0, excused: 0, left_early: 0 };
+  const totals = { present: 0, absent: 0, late: 0, excused: 0, left_early: 0, early_departure_detected: 0 };
   let sessions = 0;
   const records = [];
   for (const doc of snap.docs) {
@@ -673,9 +673,10 @@ async function attendanceReport(actor, schoolId, body) {
     const studentMap = new Map(studentDocs.map(d=>[d.id,d.exists?d.data():{}]));
     for (const entry of entries) {
       if (Object.hasOwn(totals, entry.status)) totals[entry.status]++;
+      if(entry.earlyDepartureDetected)totals.early_departure_detected++;
       const student = studentMap.get(entry.studentRecordId) || {};
       records.push({ date:session.date||"", className:session.className||"", subject:session.subject||"",
-        studentId:student.studentId||"", studentName:student.name||"Student record", status:entry.status||"" });
+        studentId:student.studentId||"", studentName:student.name||"Student record", status:entry.status||"", arrivalTime:entry.arrivalTime||"", departureTime:entry.departureTime||"", lateDetected:!!entry.lateDetected, earlyDepartureDetected:!!entry.earlyDepartureDetected });
     }
   }
   return { from, to, sessions, totals, records, note: "Report includes approved attendance sessions only; maximum 500 sessions." };
@@ -686,22 +687,24 @@ async function attendanceAnalytics(actor, schoolId, body) {
   const from=requireText(body.from,"Start date",10),to=requireText(body.to,"End date",10);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to) fail(400,"Provide a valid date range.");
   const snap=await actor.db.collection("attendanceSessions").where("schoolId","==",schoolId).where("state","==","approved").where("date",">=",from).where("date","<=",to).limit(500).get();
-  const totals={present:0,absent:0,late:0,excused:0,left_early:0};
+  const totals={present:0,absent:0,late:0,excused:0,left_early:0,early_departure_detected:0};
   const classes=new Map(), anomalies=[], duplicateKeys=new Map();
   for(const doc of snap.docs){
     const s=doc.data(),entries=Array.isArray(s.entries)?s.entries:[];
     const counts={present:0,absent:0,late:0,excused:0,left_early:0};
-    for(const e of entries){if(Object.hasOwn(totals,e.status)){totals[e.status]++;counts[e.status]++;}}
+    for(const e of entries){if(Object.hasOwn(totals,e.status)){totals[e.status]++;counts[e.status]++;}if(e.earlyDepartureDetected){totals.early_departure_detected++;}}
     const className=cleanString(s.className,80)||"Unassigned";
-    if(!classes.has(className))classes.set(className,{className,sessions:0,students:0,present:0,absent:0,late:0,excused:0,left_early:0});
+    if(!classes.has(className))classes.set(className,{className,sessions:0,students:0,present:0,absent:0,late:0,excused:0,left_early:0,early_departure_detected:0});
     const c=classes.get(className);c.sessions++;c.students+=entries.length;
     for(const key of Object.keys(counts)){c[key]+=counts[key];}
+    c.early_departure_detected+=entries.filter(e=>e.earlyDepartureDetected).length;
     const key=[s.date||"",className,cleanString(s.subject,100).toLowerCase()].join("|");
     duplicateKeys.set(key,(duplicateKeys.get(key)||0)+1);
     const counted=counts.present+counts.absent+counts.late+counts.excused+counts.left_early;
     const attendanceRate=counted?Math.round(((counts.present+counts.late)/counted)*100):0;
     if(counted>=5&&attendanceRate<50)anomalies.push({date:s.date||"",className,subject:s.subject||"",type:"low_attendance",reason:"Fewer than half of recorded students were present or late ("+attendanceRate+"%).",records:counted});
-    if(counted>=5&&counts.left_early/counted>=0.3)anomalies.push({date:s.date||"",className,subject:s.subject||"",type:"early_departure_spike",reason:"At least 30% of entries were marked Left Early.",records:counted});
+    const earlyCount=entries.filter(e=>e.earlyDepartureDetected||e.status==="left_early").length;
+    if(counted>=5&&earlyCount/counted>=0.3)anomalies.push({date:s.date||"",className,subject:s.subject||"",type:"early_departure_spike",reason:"At least 30% of entries were flagged for early departure.",records:counted});
   }
   for(const [key,count] of duplicateKeys){if(count>1){const [date,className,subject]=key.split("|");anomalies.push({date,className,subject,type:"possible_duplicate_session",reason:"More than one approved session exists for the same date, class and subject.",records:count});}}
   const classStats=[...classes.values()].map(c=>({...c,attendanceRate:c.students?Math.round(((c.present+c.late)/c.students)*100):0})).sort((a,b)=>a.className.localeCompare(b.className));
