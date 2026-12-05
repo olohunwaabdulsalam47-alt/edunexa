@@ -271,7 +271,7 @@ onAuthStateChanged(auth,async user=>{
         const identityLabel=document.querySelector('label[for="teacherProfileIdentity"]');if(identityLabel)identityLabel.textContent=isStaff?"Email / Staff ID":"Email / Teacher ID";
       }
       const registerLink=document.querySelector('[data-page="register"]');
-      if(registerLink)registerLink.hidden=false;
+      if(registerLink)registerLink.hidden=!isTeacher;
       if($("teacherProfileNav")){$("teacherProfileNav").hidden=false;$("teacherProfileNav").innerHTML='<span class="nav-icon">👤</span> My Profile';}
       if($("teacherCreatePanel"))$("teacherCreatePanel").hidden=true;
       if($("administratorProfilePanel"))$("administratorProfilePanel").hidden=true;
