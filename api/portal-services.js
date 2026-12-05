@@ -89,7 +89,7 @@ async function issueParentInvite(actor,body){
 async function registerParent(req,body,firebase){
   const decoded=await bearer(req,firebase),db=firebase.firestore();
   const email=clean(decoded.email,160).toLowerCase(),name=clean(body.parentName,120);
-  const schoolCode=clean(body.schoolCode,160).toUpperCase(),code=clean(body.invitationCode,20).toUpperCase();
+  const schoolCode=clean(body.schoolCode,160),code=clean(body.invitationCode,20).toUpperCase();
   if(!decoded.email||!name||!code||!schoolCode) fail(400,"Parent name, school code and invitation code are required.");
   const match=/^EDU-([A-Za-z0-9_-]{20,128})$/.exec(schoolCode);
   if(!match) fail(400,"Enter a valid school code.");
