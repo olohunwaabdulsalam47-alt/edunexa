@@ -418,26 +418,40 @@ async function provisionParentAccount(actor, schoolId, studentRecordId, guardian
   const parentRef = parentCollection.doc(user.uid);
   const existing = await parentRef.get();
   if (!isNew) {
-    if (!existing.exists || existing.data().schoolId !== schoolId ||
+    if (user.disabled || !existing.exists || existing.data().schoolId !== schoolId ||
         existing.data().status !== "active" ||
         user.customClaims?.edunexaRole !== "parent") {
-      return { status:"needs_review", message:"This email already belongs to another EDUNEXA account. Ask the administrator to review it before linking." };
+      return { status:"needs_review", message:"This email already belongs to another, inactive or unverified EDUNEXA account. Ask the administrator to review it before linking." };
+    }
+    const linkedStudents = Array.isArray(existing.data().linkedStudents) ? existing.data().linkedStudents : [];
+    if (linkedStudents.includes(studentRecordId)) {
+      return { status:"already_linked", email, message:"This parent account is already linked to the student." };
+    }
+    if (linkedStudents.length >= 10) {
+      return { status:"needs_review", email, message:"This parent account has reached the ten-child limit. Ask the administrator to review it." };
     }
     await parentRef.update({
       linkedStudents:admin.firestore.FieldValue.arrayUnion(studentRecordId),
-      updatedAt:admin.firestore.FieldValue.serverTimestamp()
+      updatedAt:admin.firestore.FieldValue.serverTimestamp(),
+      lastLinkedBy:actor.uid
     });
+    await audit(actor,schoolId,"parent.account.linked",studentRecordId);
     return { status:"linked_existing", email, message:"This parent's existing account has been linked to the student." };
   }
-  await auth.setCustomUserClaims(user.uid,{edunexaRole:"parent",schoolId,parentName:name});
-  await parentRef.create({
-    schoolId,email,name,phone:cleanString(guardian.phone,30),
-    relationship:cleanString(guardian.relationship,40),
-    linkedStudents:[studentRecordId],status:"active",
-    createdAt:admin.firestore.FieldValue.serverTimestamp(),
-    updatedAt:admin.firestore.FieldValue.serverTimestamp(),
-    createdBy:actor.uid
-  });
+  try {
+    await auth.setCustomUserClaims(user.uid,{edunexaRole:"parent",schoolId,parentName:name});
+    await parentRef.create({
+      schoolId,email,name,phone:cleanString(guardian.phone,30),
+      relationship:cleanString(guardian.relationship,40),
+      linkedStudents:[studentRecordId],status:"active",
+      createdAt:admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt:admin.firestore.FieldValue.serverTimestamp(),
+      createdBy:actor.uid
+    });
+  } catch (error) {
+    await auth.deleteUser(user.uid).catch(()=>{});
+    throw error;
+  }
   let setupLink = "";
   try {
     setupLink = await auth.generatePasswordResetLink(email,{
