@@ -769,7 +769,7 @@ async function issueSchoolLogoUpload(actor, schoolId, body) {
   if (!Number.isFinite(size) || size < 1 || size > 2*1024*1024) fail(400,"School logos must be 2MB or smaller.");
   const {cloudName,apiKey,apiSecret}=configureCloudinary();
   const publicId="edunexa/schools/"+schoolId+"/branding/logo/"+crypto.randomUUID();
-  const timestamp=Math.floor(Date.now()/1000),signedParams={public_id:publicId,timestamp};
+  const timestamp=Math.floor(Date.now()/1000),signedParams={public_id:publicId,timestamp,type:"upload"};
   return {cloudName,apiKey,timestamp,signature:cloudinary.utils.api_sign_request(signedParams,apiSecret),publicId,resourceType:"image",deliveryType:"upload",maxBytes:2*1024*1024};
 }
 async function saveSchoolLogo(actor, schoolId, body) {
