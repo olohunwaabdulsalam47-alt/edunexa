@@ -255,16 +255,18 @@ async function requestAdditionalChild(actor,body){
   if(!/^EDU-STU-[A-F0-9]{10}$/.test(studentId)||!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth))fail(400,"Enter a valid Student ID and date of birth.");
   const parent=actor.parent,linked=Array.isArray(parent.linkedStudents)?parent.linkedStudents:[];
   if(linked.length>=10)fail(409,"Your account has reached the ten-child limit.");
-  const matches=await actor.db.collection("students").where("schoolId","==",actor.schoolId).where("studentId","==",studentId).limit(2).get();
-  if(matches.size!==1)fail(404,"We could not verify those details. Check them or contact your school.");
-  const doc=matches.docs[0],student=doc.data(),guardian=student.guardian&&typeof student.guardian==="object"?student.guardian:{};
+  const candidates=await actor.db.collection("students").where("schoolId","==",actor.schoolId).limit(1000).get();
+  const matches=candidates.docs.filter(d=>clean(d.data().studentId,80).toUpperCase()===studentId);
+  if(matches.length!==1)fail(404,"We could not verify those details. Check them or contact your school.");
+  const doc=matches[0],student=doc.data(),guardian=student.guardian&&typeof student.guardian==="object"?student.guardian:{};
   const guardianEmail=clean(guardian.email||guardian.parentEmail||student.guardianEmail||student.parentEmail,160).toLowerCase();
   if(student.status!=="active"||clean(student.dateOfBirth,10)!==dateOfBirth||!guardianEmail||guardianEmail!==String(parent.email||"").toLowerCase())
     fail(404,"We could not verify those details. Check them or contact your school.");
   if(linked.includes(doc.id))fail(409,"This child is already linked to your account.");
   const col=actor.db.collection("parentChildLinkRequests");
-  const pending=await col.where("schoolId","==",actor.schoolId).where("parentUid","==",actor.uid).where("studentRecordId","==",doc.id).where("status","==","pending").limit(1).get();
-  if(!pending.empty)fail(409,"A request for this child is already awaiting school approval.");
+  const pending=await col.where("schoolId","==",actor.schoolId).limit(500).get();
+  if(pending.docs.some(d=>d.data().parentUid===actor.uid&&d.data().studentRecordId===doc.id&&d.data().status==="pending"))
+    fail(409,"A request for this child is already awaiting school approval.");
   const ref=col.doc();
   await ref.create({schoolId:actor.schoolId,parentUid:actor.uid,parentEmail:clean(parent.email,160),parentName:clean(parent.name,120),
     studentRecordId:doc.id,studentId,studentName:clean(student.name,120),className:clean(student.className,80),
@@ -274,8 +276,8 @@ async function requestAdditionalChild(actor,body){
   return {requested:true,message:"Your request has been sent to the school administrator for review."};
 }
 async function listParentChildLinkRequests(actor){
-  const snap=await actor.db.collection("parentChildLinkRequests").where("schoolId","==",actor.schoolId).where("status","==","pending").limit(100).get();
-  return {requests:snap.docs.map(d=>{const x=d.data();return{id:d.id,parentName:clean(x.parentName,120),parentEmail:clean(x.parentEmail,160),studentName:clean(x.studentName,120),studentId:clean(x.studentId,80),className:clean(x.className,80),requestedAt:nowIso(x.requestedAt)};})};
+  const snap=await actor.db.collection("parentChildLinkRequests").where("schoolId","==",actor.schoolId).limit(500).get();
+  return {requests:snap.docs.filter(d=>d.data().status==="pending").map(d=>{const x=d.data();return{id:d.id,parentName:clean(x.parentName,120),parentEmail:clean(x.parentEmail,160),studentName:clean(x.studentName,120),studentId:clean(x.studentId,80),className:clean(x.className,80),requestedAt:nowIso(x.requestedAt)};})};
 }
 async function reviewParentChildLinkRequest(actor,body){
   const requestId=clean(body.requestId,128),decision=clean(body.decision,16).toLowerCase(),reason=clean(body.reason,300);
