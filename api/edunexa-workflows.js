@@ -454,7 +454,7 @@ async function provisionParentAccount(actor, schoolId, studentRecordId, guardian
   let setupLink = "";
   try {
     setupLink = await auth.generatePasswordResetLink(email,{
-      url:"https://edunexa-zeta.vercel.app/parent-portal.html",
+      url:"https://edunexa-zeta-ten.vercel.app/parent-portal.html",
       handleCodeInApp:false
     });
   } catch (error) {
