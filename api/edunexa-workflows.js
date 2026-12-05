@@ -395,6 +395,62 @@ async function listStudentFiles(actor, schoolId, body) {
   const files = await ref.collection("files").limit(100).get();
   return files.docs.map(d=>{const x=d.data();return {fileId:d.id,name:x.name||"",kind:x.kind||"document",contentType:x.contentType||"",size:x.size||0,label:x.label||"",objectPath:x.objectPath||"",uploadedAt:x.uploadedAt?.toDate?.().toISOString?.()||""};});
 }
+async function provisionParentAccount(actor, schoolId, studentRecordId, guardian) {
+  const email = cleanString(guardian.email,120).toLowerCase();
+  const name = cleanString(guardian.name,100);
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name) {
+    return { status:"not_created", message:"A valid parent name and email are required." };
+  }
+  const auth = admin.auth();
+  const parentCollection = actor.db.collection("parents");
+  let user, isNew = false;
+  try {
+    user = await auth.getUserByEmail(email);
+  } catch (error) {
+    if (error.code !== "auth/user-not-found") throw error;
+    user = await auth.createUser({
+      email, emailVerified:false,
+      password:crypto.randomBytes(36).toString("base64url"),
+      displayName:name, disabled:false
+    });
+    isNew = true;
+  }
+  const parentRef = parentCollection.doc(user.uid);
+  const existing = await parentRef.get();
+  if (!isNew) {
+    if (!existing.exists || existing.data().schoolId !== schoolId ||
+        existing.data().status !== "active" ||
+        user.customClaims?.edunexaRole !== "parent") {
+      return { status:"needs_review", message:"This email already belongs to another EDUNEXA account. Ask the administrator to review it before linking." };
+    }
+    await parentRef.update({
+      linkedStudents:admin.firestore.FieldValue.arrayUnion(studentRecordId),
+      updatedAt:admin.firestore.FieldValue.serverTimestamp()
+    });
+    return { status:"linked_existing", email, message:"This parent's existing account has been linked to the student." };
+  }
+  await auth.setCustomUserClaims(user.uid,{edunexaRole:"parent",schoolId,parentName:name});
+  await parentRef.create({
+    schoolId,email,name,phone:cleanString(guardian.phone,30),
+    relationship:cleanString(guardian.relationship,40),
+    linkedStudents:[studentRecordId],status:"active",
+    createdAt:admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt:admin.firestore.FieldValue.serverTimestamp(),
+    createdBy:actor.uid
+  });
+  let setupLink = "";
+  try {
+    setupLink = await auth.generatePasswordResetLink(email,{
+      url:"https://edunexa-zeta.vercel.app/parent-portal.html",
+      handleCodeInApp:false
+    });
+  } catch (error) {
+    await parentRef.update({setupLinkPending:true});
+    return { status:"created_link_pending", email, message:"Parent account created and linked, but the password setup link could not be generated. Use Firebase password reset for this email." };
+  }
+  await audit(actor,schoolId,"parent.account.created",studentRecordId);
+  return { status:"created",email,setupLink,message:"Parent account created and linked. Share the private setup link with the parent." };
+}
 async function createStudent(actor, schoolId, body, options = {}) {
   if (actor.role !== "administrator" && !["teacher","staff"].includes(actor.role) && !actor.platformAdmin) fail(403, "You are not authorized to register students.");
   const name = requireText(body.name || body.fullName, "Student name");
@@ -432,7 +488,13 @@ async function createStudent(actor, schoolId, body, options = {}) {
     studentId, name, className, academicSession, status:"active"
   }, "Initial registration");
   await audit(actor, schoolId, "student.created", ref.id);
-  return { id:ref.id, studentId };
+  let parentAccount = null;
+  if (actor.role === "administrator" && guardian.email && guardian.name) {
+    parentAccount = await provisionParentAccount(actor, schoolId, ref.id, guardian);
+  } else if (actor.role === "administrator" && (guardian.email || guardian.name)) {
+    parentAccount = { status:"not_created", message:"Enter both the parent's full name and email to create Parent Connect access." };
+  }
+  return { id:ref.id, studentId, parentAccount };
 }
 async function updateStudent(actor, schoolId, body) {
   if(actor.role!=="administrator"&&!actor.platformAdmin) fail(403,"Only the school administrator can edit existing student records.");
