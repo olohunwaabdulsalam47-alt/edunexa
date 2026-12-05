@@ -21,8 +21,37 @@ async function restoreOfflineAttendanceDraft(){if(!currentUser)return;const rows
 async function flushOfflineAttendance(){if(!navigator.onLine||!currentUser)return;const rows=(await attendanceOutboxAll()).filter(x=>x.uid===currentUser.uid&&x.state==="pending");for(const record of rows){try{const result=await api("attendance.create",record.payload);record.state="synced";record.sessionId=result.sessionId;record.syncedAt=new Date().toISOString();await attendanceOutboxPut(record);offlineAttendanceOperationId=record.id;currentSessionId=result.sessionId;$("submitAttendance").disabled=false;$("attendanceSessionStatus").textContent="Offline attendance draft synchronised · "+result.sessionId+". Review it before submitting.";}catch(error){$("offlineAttendanceStatus").textContent="Offline synchronisation paused: "+error.message;break;}}await refreshOfflineAttendanceStatus();}
 window.addEventListener("online",()=>flushOfflineAttendance().catch(e=>{$("offlineAttendanceStatus").textContent=e.message;}));
 function esc(v){return String(v??"").replace(/[&<>"\']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","\'":"&#39;"}[c]));}
-const titles={dashboard:"School Dashboard",students:"All Students",register:"Register Student",bulk:"Bulk Student Registration",attendance:"Attendance Management",classes:"Classes",teachers:"Teachers",settings:"School Settings",profile:"My Teacher Profile",staff:"Teachers & Other Staff"};
-function showPage(id){if(currentRole==="teacher"&&!["dashboard","attendance","register","profile"].includes(id))id="attendance";if(currentRole==="staff"&&!["dashboard","attendance","profile"].includes(id))id="attendance";if(!$(id))return;document.querySelectorAll(".pages").forEach(p=>p.classList.toggle("active",p.id===id));document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===id));$("pageTitle").textContent=titles[id]||"EDUNEXA";$("sidebar").classList.remove("open");if(id==="students")renderStudents();if(id==="staff"&&currentRole==="administrator"){loadStaff().catch(e=>alert(e.message));loadStaffAttendance().catch(e=>alert(e.message));loadAdminLeaveRequests().catch(e=>alert(e.message));}if(id==="dashboard"){renderDashboard();if(currentRole==="administrator"){loadOverview().catch(e=>{$("overviewNote").textContent=e.message;});loadAdminLeaveRequests().catch(e=>{$("overviewNote").textContent="Staff leave requests could not load: "+e.message;});}}if(id==="attendance"){renderAttendance();loadCorrectionSessions().catch(e=>{$("attendanceCorrectionStatus").textContent=e.message;});loadMyAttendanceCorrections().catch(e=>{$("myAttendanceCorrections").textContent=e.message;});if(currentRole==="administrator"){loadAttendanceCorrectionReviews().catch(e=>{$("attendanceCorrectionReviewList").textContent=e.message;});}}if(id==="settings"&&currentRole==="administrator")loadSchoolSettings().catch(e=>$("preferencesStatus").textContent=e.message);if(id==="profile"&&["teacher","staff"].includes(currentRole))loadOwnProfile().catch(e=>$("teacherProfileStatus").textContent=e.message);window.scrollTo({top:0,behavior:"smooth"});}
+const titles={dashboard:"School Dashboard",parentRequests:"Parent Link Requests",students:"All Students",register:"Register Student",bulk:"Bulk Student Registration",attendance:"Attendance Management",classes:"Classes",teachers:"Teachers",settings:"School Settings",profile:"My Teacher Profile",staff:"Teachers & Other Staff"};
+
+async function portalService(action,payload={}){
+ if(!currentUser)throw new Error("Your session expired. Sign in again.");
+ const token=await currentUser.getIdToken(true);
+ const response=await fetch("/api/portal-services",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action,...payload})});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||!data.ok)throw new Error(data.error||"The request could not be completed.");
+ return data.result;
+}
+async function loadParentLinkRequests(){
+ const host=$("parentLinkRequestsList"),status=$("parentLinkRequestsStatus");
+ if(!host||currentRole!=="administrator")return;
+ status.textContent="Loading pending parent requests…";
+ try{
+  const data=await portalService("parent.link.requests.list"),items=data.requests||[];
+  host.replaceChildren();
+  if(!items.length){host.innerHTML='<p class="empty">There are no pending parent link requests.</p>';status.textContent="All requests are up to date.";return;}
+  for(const item of items){
+   const card=document.createElement("article");card.className="panel";card.style.margin="12px 0";
+   const title=document.createElement("h3");title.textContent=item.studentName+" · "+item.className;card.append(title);
+   const detail=document.createElement("p");detail.className="help";detail.textContent="Student ID: "+item.studentId+" | Parent: "+item.parentName+" ("+item.parentEmail+")";card.append(detail);
+   const actions=document.createElement("div");actions.className="form-actions";
+   const approve=document.createElement("button");approve.className="btn";approve.type="button";approve.textContent="Approve & Link Child";approve.dataset.reviewParentRequest=item.id;approve.dataset.decision="approve";
+   const reject=document.createElement("button");reject.className="btn light";reject.type="button";reject.textContent="Reject";reject.dataset.reviewParentRequest=item.id;reject.dataset.decision="reject";
+   actions.append(approve,reject);card.append(actions);host.append(card);
+  }
+  status.textContent=items.length+" request(s) awaiting review.";
+ }catch(error){status.textContent=error.message;host.replaceChildren();}
+}
+function showPage(id){if(currentRole==="teacher"&&!["dashboard","attendance","register","profile"].includes(id))id="attendance";if(currentRole==="staff"&&!["dashboard","attendance","profile"].includes(id))id="attendance";if(!$(id))return;document.querySelectorAll(".pages").forEach(p=>p.classList.toggle("active",p.id===id));document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===id));$("pageTitle").textContent=titles[id]||"EDUNEXA";$("sidebar").classList.remove("open");if(id==="students")renderStudents();if(id==="parentRequests"&&currentRole==="administrator")loadParentLinkRequests().catch(e=>{$("parentLinkRequestsStatus").textContent=e.message;});if(id==="staff"&&currentRole==="administrator"){loadStaff().catch(e=>alert(e.message));loadStaffAttendance().catch(e=>alert(e.message));loadAdminLeaveRequests().catch(e=>alert(e.message));}if(id==="dashboard"){renderDashboard();if(currentRole==="administrator"){loadOverview().catch(e=>{$("overviewNote").textContent=e.message;});loadAdminLeaveRequests().catch(e=>{$("overviewNote").textContent="Staff leave requests could not load: "+e.message;});}}if(id==="attendance"){renderAttendance();loadCorrectionSessions().catch(e=>{$("attendanceCorrectionStatus").textContent=e.message;});loadMyAttendanceCorrections().catch(e=>{$("myAttendanceCorrections").textContent=e.message;});if(currentRole==="administrator"){loadAttendanceCorrectionReviews().catch(e=>{$("attendanceCorrectionReviewList").textContent=e.message;});}}if(id==="settings"&&currentRole==="administrator")loadSchoolSettings().catch(e=>$("preferencesStatus").textContent=e.message);if(id==="profile"&&["teacher","staff"].includes(currentRole))loadOwnProfile().catch(e=>$("teacherProfileStatus").textContent=e.message);window.scrollTo({top:0,behavior:"smooth"});}
 document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.page)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();showPage(b.dataset.go);}));$("menuBtn").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
 $("todayDate").textContent=new Date().toLocaleDateString("en-NG",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 function stats(){$("totalStudents").textContent=students.length;$("totalIds").textContent=students.filter(s=>s.studentId).length;$("totalClasses").textContent=new Set(students.map(s=>s.className).filter(Boolean)).size;}
@@ -87,6 +116,17 @@ async function loadSchoolSettings(){
  $("settingSchoolName").value=d.schoolName;$("settingAdminName").value=d.adminName;$("settingAdminEmail").value=d.adminEmail;$("settingAdminId").value=d.administratorId;const identity=await api("school.identity.get");if(identity.logoUrl)setPhotoPreview($("schoolLogoPreview"),identity.logoUrl,"Current school logo");else setPhotoPreview($("schoolLogoPreview"),"","School logo");
  $("preferenceSession").value=p.academicSession||"2026/2027";$("preferenceDateFormat").value=p.dateFormat||"DD/MM/YYYY";$("preferenceTimezone").value=p.timezone||"Africa/Lagos";$("attendanceStartTime").value=p.attendanceStartTime||"08:00";$("attendanceClosingTime").value=p.attendanceClosingTime||"15:00";$("attendanceLateGraceMinutes").value=p.attendanceLateGraceMinutes??15;
 }
+
+$("refreshParentLinkRequests")?.addEventListener("click",()=>loadParentLinkRequests());
+$("parentLinkRequestsList")?.addEventListener("click",async event=>{
+ const button=event.target.closest("[data-review-parent-request]");if(!button)return;
+ const id=button.dataset.reviewParentRequest,decision=button.dataset.decision;
+ if(decision==="approve"&&!confirm("Approve this request and link the student to the parent's account?"))return;
+ if(decision==="reject"&&!confirm("Reject this parent link request?"))return;
+ button.disabled=true;
+ try{await portalService("parent.link.request.review",{requestId:id,decision});await loadParentLinkRequests();}
+ catch(error){alert(error.message);button.disabled=false;}
+});
 $("refreshOverview").addEventListener("click",()=>loadOverview().catch(e=>alert(e.message)));
 $("refreshFullDashboard").addEventListener("click",async()=>{
  const button=$("refreshFullDashboard");
