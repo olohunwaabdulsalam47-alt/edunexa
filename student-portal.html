@@ -265,13 +265,7 @@ th{background:#f1f6f2;color:var(--green)}
     <p>View your personal attendance information securely.</p>
   </div>
 
-  <div class="school-identity" id="studentSchoolIdentity" aria-live="polite">
-  <div class="school-identity-mark" id="studentSchoolLogo" aria-hidden="true">🏫</div>
-  <div class="school-identity-copy"><strong id="studentSchoolName">Your School</strong><small id="studentSchoolCaption">Enter your School Code to identify your school.</small></div>
-  <span class="school-identity-state" id="studentSchoolState">SCHOOL</span>
-</div>
-
-  <div class="notice" id="studentLoginNotice" role="status" aria-live="polite">Sign in with the School ID, Student ID and private six-digit PIN issued by your school.</div>
+  <div class="notice" id="studentLoginNotice" role="status" aria-live="polite">Sign in securely using your EDUNEXA Student ID and password.</div>
 
   <div class="login-card">
 
@@ -280,21 +274,10 @@ th{background:#f1f6f2;color:var(--green)}
     <h2>Student Access</h2>
 
     <p class="subtitle">
-      Enter your School ID, Student ID and private Student PIN.
+      Enter your EDUNEXA Student ID and private password.
     </p>
 
     <form id="studentLoginForm">
-
-      <div class="field">
-        <label for="schoolCode">School ID</label>
-        <input
-          type="text"
-          id="schoolCode"
-          placeholder="Enter your School Code"
-          autocomplete="off"
-          required
-        >
-      </div>
 
       <div class="field">
         <label for="studentId">EDUNEXA Student ID</label>
@@ -308,8 +291,8 @@ th{background:#f1f6f2;color:var(--green)}
       </div>
 
       <div class="field">
-        <label for="studentPin">Private Student PIN</label>
-        <input type="password" id="studentPin" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="Enter your 6-digit PIN" autocomplete="current-password" required>
+        <label for="studentPassword">Password</label>
+        <input type="password" id="studentPassword" minlength="10" maxlength="128" placeholder="Enter your password" autocomplete="current-password" required>
       </div>
 
       <button class="primary-btn" id="studentLoginButton" type="submit">SECURE SIGN IN →</button>
@@ -317,7 +300,7 @@ th{background:#f1f6f2;color:var(--green)}
 
     <div class="security-note">
       <strong>Privacy protection</strong><br>
-      Your PIN is issued by your school. Only your own active student record and approved attendance entries can be viewed. Never share your PIN with another student.
+      Your password is issued or reset by your school. Only your own active student record and approved attendance entries can be viewed. Never share your password with another student.
     </div>
 
     <p class="help">
@@ -507,12 +490,6 @@ async function request(action,payload={},authenticated=false){
  if(!response.ok||!data.ok)throw new Error(data.error||"The request could not be completed.");
  return data.result;
 }
-async function loadStudentSchoolIdentity(){
- const code=$("schoolCode").value.trim();if(!code)return;
- try{const result=await request("school.identity.public",{schoolCode:code});$("studentSchoolName").textContent=result.schoolName;$("studentSchoolCaption").textContent="Verified school · "+result.schoolCode;$("studentSchoolState").textContent="VERIFIED";if(result.logoUrl){const img=document.createElement("img");img.src=result.logoUrl;img.alt="School logo";$("studentSchoolLogo").replaceChildren(img);}}
- catch(error){$("studentSchoolName").textContent="School not verified";$("studentSchoolCaption").textContent=error.message;$("studentSchoolState").textContent="CHECK ID";}
-}
-$("schoolCode").addEventListener("blur",loadStudentSchoolIdentity);
 function renderStudentDashboard(data){
  const s=data.student,t=data.totals;
  $("displayStudentName").textContent=s.name;$("profileName").textContent=s.name;$("profileId").textContent=s.studentId;$("profileSchool").textContent=s.schoolCode;$("profileClass").textContent=s.className||"Not recorded";
@@ -523,18 +500,18 @@ function renderStudentDashboard(data){
  $("attendanceHistory").innerHTML=rows.length?rows.map(x=>'<tr><td>'+x.date+'</td><td>'+x.academicSession+'</td><td><span class="status-pill">'+x.status.replace(/_/g," ")+'</span></td><td>'+(x.arrivalTime||"—")+'</td></tr>').join(""):'<tr><td colspan="4" class="empty">No approved attendance records are available yet.</td></tr>';
 }
 loginForm.addEventListener("submit",async event=>{
- event.preventDefault();loginButton.disabled=true;loginButton.textContent="VERIFYING…";loginNotice.textContent="Checking your school details and private PIN…";
- try{
-  const credentials={schoolCode:$("schoolCode").value.trim().toUpperCase(),studentId:$("studentId").value.trim().toUpperCase(),studentPin:$("studentPin").value.trim()};
-  const login=await request("student.portal.login",credentials);
-  await signInWithCustomToken(auth,login.customToken);
-  const data=await request("student.portal.get",{},true);
-  renderStudentDashboard(data);
-  $("loginSection").style.display="none";$("dashboardSection").style.display="block";
-  loginNotice.textContent="Student verification successful.";
- }catch(error){await signOut(auth).catch(()=>{});loginNotice.textContent=error.message;loginNotice.classList.add("error");}
- finally{loginButton.disabled=false;loginButton.textContent="SECURE SIGN IN →";}
-});
+  event.preventDefault();loginButton.disabled=true;loginButton.textContent="VERIFYING…";loginNotice.textContent="Verifying your Student ID and password…";
+  try{
+   const credentials={studentId:$("studentId").value.trim().toUpperCase(),password:$("studentPassword").value};
+   const login=await request("student.portal.login",credentials);
+   await signInWithCustomToken(auth,login.customToken);
+   const data=await request("student.portal.get",{},true);
+   renderStudentDashboard(data);
+   $("loginSection").style.display="none";$("dashboardSection").style.display="block";
+   loginNotice.textContent="Student verification successful.";
+  }catch(error){await signOut(auth).catch(()=>{});loginNotice.textContent=error.message;loginNotice.classList.add("error");}
+  finally{loginButton.disabled=false;loginButton.textContent="SECURE SIGN IN →";}
+ });
 $("logoutButton").addEventListener("click",async()=>{await signOut(auth);$("dashboardSection").style.display="none";$("loginSection").style.display="block";loginForm.reset();loginNotice.textContent="You have signed out securely.";});
 $("downloadReport").addEventListener("click",()=>{});
 $("footerYear").textContent=new Date().getFullYear();
