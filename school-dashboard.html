@@ -472,7 +472,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 <section class="pages" id="register">
   <div class="page-intro">
     <h1>Register a Student</h1>
-    <p>Complete the student and guardian profile. EDUNEXA assigns a unique Student ID.</p>
+    <p>Complete the student and parent details. EDUNEXA creates the Parent Connect account automatically when a parent name and email are provided.</p>
   </div>
   <div class="panel">
     <form id="studentForm">
@@ -486,10 +486,10 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
         <div class="field"><label for="studentPhone">Student Phone</label><input id="studentPhone" name="studentPhone" type="tel" maxlength="30"></div>
         <div class="field full"><label for="studentAddress">Residential Address</label><textarea id="studentAddress" name="studentAddress" rows="2" maxlength="300"></textarea></div>
         <div class="field full"><h3>Parent / Guardian Details</h3></div>
-        <div class="field"><label for="guardianName">Guardian Full Name</label><input id="guardianName" name="guardianName" maxlength="100"></div>
+        <div class="field"><label for="guardianName">Parent / Guardian Full Name *</label><input id="guardianName" name="guardianName" maxlength="100" required></div>
         <div class="field"><label for="guardianRelationship">Relationship</label><select id="guardianRelationship" name="guardianRelationship"><option value="">Select</option><option>Father</option><option>Mother</option><option>Guardian</option><option>Grandparent</option><option>Other</option></select></div>
         <div class="field"><label for="guardianPhone">Guardian Phone</label><input id="guardianPhone" name="guardianPhone" type="tel" maxlength="30"></div>
-        <div class="field"><label for="guardianEmail">Guardian Email</label><input id="guardianEmail" name="guardianEmail" type="email" maxlength="120"></div>
+        <div class="field"><label for="guardianEmail">Parent / Guardian Email *</label><input id="guardianEmail" name="guardianEmail" type="email" maxlength="120" required></div>
         <div class="field full"><label for="guardianAddress">Guardian Address</label><textarea id="guardianAddress" name="guardianAddress" rows="2" maxlength="300"></textarea></div>
         <div class="field full"><label>Student ID Format</label><input type="text" value="EDU-STU-XXXXXXXXXX (assigned by secure server)" disabled><span class="help">The server checks for possible duplicates before creating a new record.</span></div>
       </div>
