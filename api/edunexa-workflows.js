@@ -422,18 +422,27 @@ async function provisionParentAccount(actor, schoolId, studentRecordId, guardian
         user.customClaims?.edunexaRole !== "parent") {
       return { status:"needs_review", message:"This email already belongs to another, inactive or unverified EDUNEXA account. Ask the administrator to review it before linking." };
     }
-    const linkedStudents = Array.isArray(existing.data().linkedStudents) ? existing.data().linkedStudents : [];
-    if (linkedStudents.includes(studentRecordId)) {
+    const linkOutcome = await actor.db.runTransaction(async tx => {
+      const fresh = await tx.get(parentRef);
+      if (!fresh.exists || fresh.data().schoolId !== schoolId || fresh.data().status !== "active") {
+        return "needs_review";
+      }
+      const linkedStudents = Array.isArray(fresh.data().linkedStudents) ? fresh.data().linkedStudents : [];
+      if (linkedStudents.includes(studentRecordId)) return "already_linked";
+      if (linkedStudents.length >= 10) return "needs_review";
+      tx.update(parentRef, {
+        linkedStudents:admin.firestore.FieldValue.arrayUnion(studentRecordId),
+        updatedAt:admin.firestore.FieldValue.serverTimestamp(),
+        lastLinkedBy:actor.uid
+      });
+      return "linked";
+    });
+    if (linkOutcome === "already_linked") {
       return { status:"already_linked", email, message:"This parent account is already linked to the student." };
     }
-    if (linkedStudents.length >= 10) {
-      return { status:"needs_review", email, message:"This parent account has reached the ten-child limit. Ask the administrator to review it." };
+    if (linkOutcome !== "linked") {
+      return { status:"needs_review", email, message:"This parent account changed or has reached the ten-child limit. Ask the administrator to review it." };
     }
-    await parentRef.update({
-      linkedStudents:admin.firestore.FieldValue.arrayUnion(studentRecordId),
-      updatedAt:admin.firestore.FieldValue.serverTimestamp(),
-      lastLinkedBy:actor.uid
-    });
     await audit(actor,schoolId,"parent.account.linked",studentRecordId);
     return { status:"linked_existing", email, message:"This parent's existing account has been linked to the student." };
   }
