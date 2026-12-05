@@ -1,0 +1,199 @@
+import admin from "firebase-admin";
+import crypto from "node:crypto";
+
+const PROJECT_ID = "edunexa-35d82";
+function app() {
+  if (admin.apps.length) return admin.app();
+  const raw = process.env.EDUNEXA_FIREBASE_SERVICE_ACCOUNT;
+  if (!raw) throw new Error("EDUNEXA_FIREBASE_SERVICE_ACCOUNT is not configured.");
+  const credentials = JSON.parse(raw);
+  if (credentials.project_id !== PROJECT_ID) throw new Error("Firebase project mismatch.");
+  return admin.initializeApp({ credential: admin.credential.cert(credentials), projectId: PROJECT_ID });
+}
+const clean = (v,n=300) => typeof v === "string" ? v.trim().slice(0,n) : "";
+const fail = (status,message) => { const e=new Error(message); e.status=status; throw e; };
+const hash = value => crypto.createHash("sha256").update(value).digest("hex");
+const nowIso = value => value && value.toDate ? value.toDate().toISOString() : "";
+async function bearer(req, firebase) {
+  const header=String(req.headers.authorization||"");
+  if(!header.startsWith("Bearer ")) fail(401,"Sign in is required.");
+  return firebase.auth().verifyIdToken(header.slice(7),true);
+}
+async function adminActor(req,firebase) {
+  const decoded=await bearer(req,firebase), db=firebase.firestore();
+  const snap=await db.doc("schools/"+decoded.uid).get();
+  const school=snap.exists?snap.data():null;
+  if(!school||school.ownerUid!==decoded.uid||school.status!=="approved"||
+    String(school.adminEmail||"").toLowerCase()!==String(decoded.email||"").toLowerCase())
+    fail(403,"Only the active school administrator can manage portal records.");
+  return {uid:decoded.uid,email:decoded.email,schoolId:decoded.uid,db,role:"administrator"};
+}
+async function portalActor(req,firebase) {
+  const decoded=await bearer(req,firebase),db=firebase.firestore();
+  if(decoded.edunexaRole==="student"){
+    const id=clean(decoded.studentRecordId,128),schoolId=clean(decoded.schoolId,128);
+    const ref=db.doc("students/"+id),snap=await ref.get(),s=snap.exists?snap.data():null;
+    if(!s||s.schoolId!==schoolId||s.status!=="active"||s.studentId!==decoded.studentId||
+      s.studentAccess?.pinVersion!==decoded.studentPinVersion) fail(403,"Student session is no longer valid.");
+    return {uid:decoded.uid,db,schoolId,role:"student",studentRecordId:id,studentId:s.studentId};
+  }
+  if(decoded.edunexaRole==="parent"){
+    const ref=db.doc("parents/"+decoded.uid),snap=await ref.get(),p=snap.exists?snap.data():null;
+    if(!p||p.status!=="active"||p.schoolId!==decoded.schoolId) fail(403,"Parent account is inactive.");
+    return {uid:decoded.uid,db,schoolId:p.schoolId,role:"parent",parent:p};
+  }
+  fail(403,"This portal account does not have permission.");
+}
+async function schoolIdentity(db,schoolId){
+  const snap=await db.doc("schools/"+schoolId).get(),s=snap.exists?snap.data():{};
+  if(s.status!=="approved") fail(403,"School is not available.");
+  return {schoolName:clean(s.schoolName,160)||"Your School",schoolCode:clean(s.schoolCode,160),
+    logoUrl:clean(s.schoolLogoUrl||s.logoUrl||s.branding?.logoUrl,2048)};
+}
+async function issueParentInvite(actor,body){
+  const studentRecordId=clean(body.studentRecordId,128),parentEmail=clean(body.parentEmail,160).toLowerCase();
+  if(!studentRecordId||!parentEmail||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) fail(400,"Enter a valid student record ID and parent email.");
+  const ref=actor.db.doc("students/"+studentRecordId),snap=await ref.get();
+  if(!snap.exists||snap.data().schoolId!==actor.schoolId||snap.data().status!=="active") fail(404,"Active student not found in this school.");
+  const code=crypto.randomBytes(5).toString("hex").toUpperCase(),codeHash=hash(code);
+  const inviteRef=actor.db.doc("parentInvitations/"+codeHash);
+  await inviteRef.create({schoolId:actor.schoolId,studentRecordId,parentEmail,createdBy:actor.uid,
+    status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),
+    expiresAt:admin.firestore.Timestamp.fromMillis(Date.now()+7*24*60*60*1000)});
+  await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,
+    actorType:"administrator",action:"parent.invitation.created",targetId:studentRecordId,
+    createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
+  return {code,parentEmail,studentName:clean(snap.data().name,120),expiresInDays:7,
+    note:"Give this one-time code privately to the parent or guardian. It can link one child account."};
+}
+async function registerParent(req,body,firebase){
+  const decoded=await bearer(req,firebase),db=firebase.firestore();
+  const email=clean(decoded.email,160).toLowerCase(),name=clean(body.parentName,120);
+  const schoolCode=clean(body.schoolCode,160).toUpperCase(),code=clean(body.invitationCode,20).toUpperCase();
+  if(!decoded.email||!name||!code||!schoolCode) fail(400,"Parent name, school code and invitation code are required.");
+  const match=/^EDU-([A-Za-z0-9_-]{20,128})$/.exec(schoolCode);
+  if(!match) fail(400,"Enter a valid school code.");
+  const schoolId=match[1],school=await schoolIdentity(db,schoolId);
+  const inviteRef=db.doc("parentInvitations/"+hash(code));
+  const inviteSnap=await inviteRef.get(),invite=inviteSnap.exists?inviteSnap.data():null;
+  if(!invite||invite.schoolId!==schoolId||invite.status!=="pending"||
+    invite.parentEmail!==email||!invite.expiresAt||invite.expiresAt.toMillis()<=Date.now())
+    fail(403,"Invitation code is invalid, expired, already used, or belongs to another email.");
+  const studentSnap=await db.doc("students/"+invite.studentRecordId).get();
+  if(!studentSnap.exists||studentSnap.data().schoolId!==schoolId||studentSnap.data().status!=="active")
+    fail(404,"The linked student record is no longer active.");
+  await db.runTransaction(async tx=>{
+    const fresh=await tx.get(inviteRef);
+    if(!fresh.exists||fresh.data().status!=="pending"||fresh.data().expiresAt.toMillis()<=Date.now())
+      fail(409,"This parent invitation has already been used or expired.");
+    tx.update(inviteRef,{status:"used",usedBy:decoded.uid,usedAt:admin.firestore.FieldValue.serverTimestamp()});
+    tx.set(db.doc("parents/"+decoded.uid),{schoolId,email,name,phone:clean(body.phone,40),
+      linkedStudents:[invite.studentRecordId],status:"active",
+      createdAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()});
+  });
+  await firebase.auth().setCustomUserClaims(decoded.uid,{edunexaRole:"parent",schoolId,parentName:name});
+  const customToken=await firebase.auth().createCustomToken(decoded.uid,{edunexaRole:"parent",schoolId});
+  await db.collection("platformActivity").add({schoolId,actorUid:decoded.uid,actorType:"parent",
+    action:"parent.registered",targetId:invite.studentRecordId,
+    createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
+  return {customToken,school};
+}
+async function publishResult(actor,body){
+  const studentRecordId=clean(body.studentRecordId,128),session=clean(body.academicSession,20),term=clean(body.term,40);
+  const subjects=Array.isArray(body.subjects)?body.subjects:[];
+  if(!studentRecordId||!session||!term||!subjects.length||subjects.length>30) fail(400,"Student, academic session, term and at least one subject are required.");
+  if(!/^\d{4}\/\d{4}$/.test(session)) fail(400,"Academic session must use YYYY/YYYY.");
+  const student=await actor.db.doc("students/"+studentRecordId).get();
+  if(!student.exists||student.data().schoolId!==actor.schoolId||student.data().status!=="active") fail(404,"Active student not found.");
+  const cleanSubjects=subjects.map(row=>{
+    const subject=clean(row.subject,80),ca=Number(row.ca),exam=Number(row.exam);
+    if(!subject||!Number.isFinite(ca)||!Number.isFinite(exam)||ca<0||exam<0||ca>100||exam>100||ca+exam>100)
+      fail(400,"Each subject needs a name and valid CA/exam scores totalling no more than 100.");
+    const total=ca+exam,grade=total>=70?"A":total>=60?"B":total>=50?"C":total>=45?"D":total>=40?"E":"F";
+    return {subject,ca,exam,total,grade,remark:clean(row.remark,160)};
+  });
+  const ref=actor.db.collection("academicResults").doc();
+  await ref.create({schoolId:actor.schoolId,studentRecordId,studentId:student.data().studentId||"",
+    studentName:student.data().name||"",className:student.data().className||"",academicSession:session,term,
+    subjects:cleanSubjects,status:"published",publishedBy:actor.uid,
+    createdAt:admin.firestore.FieldValue.serverTimestamp(),publishedAt:admin.firestore.FieldValue.serverTimestamp()});
+  await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,
+    actorType:"administrator",action:"academic.result.published",targetId:ref.id,
+    createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
+  return {resultId:ref.id,studentName:student.data().name,subjectCount:cleanSubjects.length,status:"published"};
+}
+async function createPortalNotification(actor,body){
+  const studentRecordId=clean(body.studentRecordId,128),title=clean(body.title,120),message=clean(body.message,1200);
+  if(!studentRecordId||!title||!message) fail(400,"Student, notification title and message are required.");
+  const student=await actor.db.doc("students/"+studentRecordId).get();
+  if(!student.exists||student.data().schoolId!==actor.schoolId||student.data().status!=="active") fail(404,"Active student not found.");
+  const ref=actor.db.collection("portalNotifications").doc();
+  await ref.create({schoolId:actor.schoolId,studentRecordId,title,message,status:"sent",
+    createdBy:actor.uid,createdAt:admin.firestore.FieldValue.serverTimestamp()});
+  return {notificationId:ref.id,status:"sent"};
+}
+async function studentPortalData(actor){
+  const studentSnap=await actor.db.doc("students/"+actor.studentRecordId).get(),student=studentSnap.data();
+  const [school,resultsSnap,noticeSnap]=await Promise.all([
+    schoolIdentity(actor.db,actor.schoolId),
+    actor.db.collection("academicResults").where("schoolId","==",actor.schoolId).where("studentRecordId","==",actor.studentRecordId).where("status","==","published").limit(100).get(),
+    actor.db.collection("portalNotifications").where("schoolId","==",actor.schoolId).where("studentRecordId","==",actor.studentRecordId).limit(100).get()
+  ]);
+  return {school,results:resultsSnap.docs.map(d=>({id:d.id,...d.data(),createdAt:nowIso(d.data().createdAt)})),
+    notifications:noticeSnap.docs.map(d=>({id:d.id,...d.data(),createdAt:nowIso(d.data().createdAt)})).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
+    student:{name:student.name||"",studentId:student.studentId||"",className:student.className||""}};
+}
+async function parentDashboard(actor){
+  const ids=Array.isArray(actor.parent.linkedStudents)?actor.parent.linkedStudents:[];
+  if(!ids.length) return {school:await schoolIdentity(actor.db,actor.schoolId),parent:{name:actor.parent.name,email:actor.parent.email},children:[]};
+  const children=[];
+  for(const id of ids.slice(0,10)){
+    const snap=await actor.db.doc("students/"+id).get();
+    if(!snap.exists||snap.data().schoolId!==actor.schoolId||snap.data().status!=="active") continue;
+    const s=snap.data(),sessions=await actor.db.collection("attendanceSessions").where("schoolId","==",actor.schoolId).where("state","==","approved").limit(500).get();
+    const attendance=[];
+    for(const doc of sessions.docs)for(const entry of (doc.data().entries||[]))if(entry.studentRecordId===id)attendance.push({
+      date:doc.data().date||"",status:entry.status||"",arrivalTime:entry.arrivalTime||"",departureTime:entry.departureTime||"",
+      academicSession:doc.data().academicSession||s.academicSession||""});
+    attendance.sort((a,b)=>b.date.localeCompare(a.date));
+    const [results,notices]=await Promise.all([
+      actor.db.collection("academicResults").where("schoolId","==",actor.schoolId).where("studentRecordId","==",id).where("status","==","published").limit(100).get(),
+      actor.db.collection("portalNotifications").where("schoolId","==",actor.schoolId).where("studentRecordId","==",id).limit(100).get()
+    ]);
+    children.push({student:{name:s.name||"",studentId:s.studentId||"",className:s.className||""},
+      attendance:attendance.slice(0,200),results:results.docs.map(d=>({id:d.id,...d.data()})),
+      notifications:notices.docs.map(d=>({id:d.id,...d.data(),createdAt:nowIso(d.data().createdAt)})).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))});
+  }
+  return {school:await schoolIdentity(actor.db,actor.schoolId),parent:{name:actor.parent.name,email:actor.parent.email},children};
+}
+export default async function handler(req,res){
+  res.setHeader("Cache-Control","no-store, max-age=0");res.setHeader("X-Content-Type-Options","nosniff");
+  if(req.method!=="POST"){res.setHeader("Allow","POST");return res.status(405).json({ok:false,error:"Method not allowed."});}
+  try{
+    const body=typeof req.body==="string"?JSON.parse(req.body):req.body||{},action=clean(body.action,64),firebase=app();
+    let result;
+    if(action==="parent.register"){result=await registerParent(req,body,firebase);return res.status(200).json({ok:true,action,result});}
+    if(action==="school.identity.public"){
+      const code=clean(body.schoolCode,160).toUpperCase(),m=/^EDU-([A-Za-z0-9_-]{20,128})$/.exec(code);
+      if(!m)fail(400,"Enter a valid school code.");
+      result=await schoolIdentity(firebase.firestore(),m[1]);
+      return res.status(200).json({ok:true,action,result});
+    }
+    if(["student.portal.get","parent.dashboard.get"].includes(action)){
+      const actor=await portalActor(req,firebase);
+      if(action==="student.portal.get"&&actor.role!=="student")fail(403,"Student access is required.");
+      if(action==="parent.dashboard.get"&&actor.role!=="parent")fail(403,"Parent access is required.");
+      result=action==="student.portal.get"?await studentPortalData(actor):await parentDashboard(actor);
+      return res.status(200).json({ok:true,action,result});
+    }
+    const actor=await adminActor(req,firebase);
+    if(action==="parent.invite.create")result=await issueParentInvite(actor,body);
+    else if(action==="academic.result.publish")result=await publishResult(actor,body);
+    else if(action==="portal.notification.create")result=await createPortalNotification(actor,body);
+    else fail(404,"Unknown portal service action.");
+    return res.status(200).json({ok:true,action,result});
+  }catch(error){
+    const status=Number(error.status)||500;
+    return res.status(status).json({ok:false,error:status===500?"The portal request could not be completed.":error.message});
+  }
+}
