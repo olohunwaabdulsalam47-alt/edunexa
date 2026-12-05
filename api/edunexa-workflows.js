@@ -59,6 +59,19 @@ async function authenticate(req, app) {
   const user = await app.auth().getUser(decoded.uid);
   if (user.disabled) fail(403, "This account is disabled.");
   const db = app.firestore();
+  if (decoded.edunexaRole === "student") {
+    const studentRecordId = cleanString(decoded.studentRecordId, 128);
+    const schoolId = cleanString(decoded.schoolId, 128);
+    if (!studentRecordId || !schoolId) fail(403, "Student session is invalid.");
+    const studentSnap = await db.doc("students/" + studentRecordId).get();
+    const student = studentSnap.exists ? studentSnap.data() : null;
+    if (!student || student.schoolId !== schoolId || student.status !== "active" ||
+        student.studentId !== decoded.studentId) fail(403, "This student account is no longer active.");
+    const schoolSnap = await db.doc("schools/" + schoolId).get();
+    if (!schoolSnap.exists || schoolSnap.data().status !== "approved") fail(403, "This school is not currently available.");
+    return { uid: decoded.uid, email: "", role: "student", platformAdmin: false,
+      schoolId, studentRecordId, studentId: student.studentId, db };
+  }
   if (decoded.edunexaRole === "teacher") {
     const teacherSnap = await db.doc("teachers/" + decoded.uid).get();
     const teacher = teacherSnap.exists ? teacherSnap.data() : null;
@@ -1035,6 +1048,83 @@ async function saveDashboardPreferences(actor, schoolId, body) {
   return { academicSession, dateFormat, timezone, attendanceStartTime, attendanceClosingTime, attendanceLateGraceMinutes, saved: true };
 }
 
+async function studentPortalLogin(body, app, req) {
+  const schoolCode = requireText(body.schoolCode, "School ID", 160).toUpperCase();
+  const studentId = requireText(body.studentId, "Student ID", 80).toUpperCase();
+  const pin = requireText(body.studentPin, "Student PIN", 12);
+  if (!/^EDU-[A-Z0-9_-]{20,128}$/.test(schoolCode) || !/^EDU-STU-[A-F0-9]{10}$/.test(studentId) || !/^\\d{6}$/.test(pin)) {
+    fail(401, "The School ID, Student ID or PIN is incorrect.");
+  }
+  const match = /^EDU-([A-Z0-9_-]{20,128})$/.exec(schoolCode);
+  const schoolId = match[1], db = app.firestore();
+  const schoolSnap = await db.doc("schools/" + schoolId).get();
+  if (!schoolSnap.exists || schoolSnap.data().status !== "approved" || schoolSnap.data().schoolCode !== schoolCode) fail(401, "The School ID, Student ID or PIN is incorrect.");
+  const snap = await db.collection("students").where("schoolId", "==", schoolId).where("studentId", "==", studentId).limit(2).get();
+  if (snap.size !== 1) fail(401, "The School ID, Student ID or PIN is incorrect.");
+  const doc = snap.docs[0], student = doc.data(), access = student.studentAccess || {};
+  if (student.status !== "active" || !access.pinHash || !access.pinSalt || access.pinVersion !== 1) fail(401, "The School ID, Student ID or PIN is incorrect.");
+  const candidate = crypto.scryptSync(pin, access.pinSalt, 64);
+  const stored = Buffer.from(access.pinHash, "hex");
+  if (stored.length !== candidate.length || !crypto.timingSafeEqual(candidate, stored)) fail(401, "The School ID, Student ID or PIN is incorrect.");
+  const authUid = "stu_" + crypto.createHash("sha256").update(schoolId + ":" + doc.id).digest("hex").slice(0, 32);
+  try { await app.auth().getUser(authUid); }
+  catch (error) {
+    if (error.code !== "auth/user-not-found") throw error;
+    await app.auth().createUser({ uid: authUid, displayName: cleanString(student.name, 100), disabled: false });
+  }
+  const customToken = await app.auth().createCustomToken(authUid, {
+    edunexaRole: "student", schoolId, studentRecordId: doc.id, studentId
+  });
+  await db.collection("platformActivity").add({
+    actorUid: authUid, actorEmail: "", actorType: "student", schoolId,
+    action: "student.portal_login", targetId: doc.id, outcome: "success",
+    source: "edunexa-workflows-api", createdAt: admin.firestore.FieldValue.serverTimestamp()
+  });
+  return { customToken };
+}
+async function issueStudentPortalPin(actor, schoolId, body) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can issue student access PINs.");
+  const id = requireText(body.studentRecordId, "Student record ID", 128);
+  const ref = actor.db.doc("students/" + id), snap = await ref.get();
+  if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
+  const student = snap.data();
+  if (student.status !== "active") fail(409, "Only active students can receive a Student Connect PIN.");
+  const pin = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+  const salt = crypto.randomBytes(16).toString("hex");
+  const pinHash = crypto.scryptSync(pin, salt, 64).toString("hex");
+  await ref.update({
+    studentAccess: { pinHash, pinSalt: salt, pinVersion: 1, issuedAt: admin.firestore.FieldValue.serverTimestamp(), issuedBy: actor.uid },
+    updatedAt: admin.firestore.FieldValue.serverTimestamp()
+  });
+  await audit(actor, schoolId, "student.portal_pin_issued", id);
+  return { studentId: student.studentId || "", name: student.name || "", pin, note: "Show this PIN to the student or guardian now. It will not be displayed again." };
+}
+async function getStudentPortalData(actor, schoolId) {
+  if (actor.role !== "student" || actor.schoolId !== schoolId || !actor.studentRecordId) fail(403, "Student access is required.");
+  const studentSnap = await actor.db.doc("students/" + actor.studentRecordId).get();
+  if (!studentSnap.exists) fail(404, "Student record not found.");
+  const student = studentSnap.data();
+  if (student.schoolId !== schoolId || student.status !== "active" || student.studentId !== actor.studentId) fail(403, "This student account is no longer active.");
+  const sessionsSnap = await actor.db.collection("attendanceSessions").where("schoolId", "==", schoolId).where("state", "==", "approved").limit(500).get();
+  const attendance = [];
+  const totals = { present: 0, absent: 0, late: 0, excused: 0, left_early: 0 };
+  for (const doc of sessionsSnap.docs) {
+    const session = doc.data();
+    for (const entry of (Array.isArray(session.entries) ? session.entries : [])) {
+      if (entry.studentRecordId !== actor.studentRecordId) continue;
+      if (Object.hasOwn(totals, entry.status)) totals[entry.status]++;
+      attendance.push({ date: session.date || "", academicSession: session.academicSession || student.academicSession || "", className: session.className || "", status: entry.status || "", arrivalTime: entry.arrivalTime || "", departureTime: entry.departureTime || "" });
+    }
+  }
+  attendance.sort((a,b) => b.date.localeCompare(a.date));
+  const counted = totals.present + totals.absent + totals.late + totals.excused + totals.left_early;
+  return {
+    student: { studentId: student.studentId || "", name: student.name || "", className: student.className || "", academicSession: student.academicSession || "", schoolCode: student.schoolCode || "", photoUrl: "" },
+    attendance: attendance.slice(0, 500), totals,
+    attendanceRate: counted ? Math.round(((totals.present + totals.late) / counted) * 100) : 0
+  };
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   res.setHeader("Pragma", "no-cache");
@@ -1047,6 +1137,10 @@ export default async function handler(req, res) {
     const body = parseBody(req);
     const action = cleanString(body.action, 64);
     const app = getApp();
+    if (action === "student.portal.login") {
+      const result = await studentPortalLogin(body, app, req);
+      return res.status(200).json({ ok: true, action, result });
+    }
     if (action === "school.identity.public") {
       const schoolCode = cleanString(body.schoolCode, 160).toUpperCase();
       const match = /^EDU-([A-Z0-9_-]{20,128})$/.exec(schoolCode);
@@ -1067,10 +1161,13 @@ export default async function handler(req, res) {
     if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && !["teacher","staff"].includes(actor.role)) fail(403, "Only an authorized teacher or assigned staff member can record or submit attendance.");
     if (["attendance.approve", "attendance.correction.review"].includes(action) && actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance or review corrections.");
     if (["teacher","staff"].includes(actor.role) && ["students.update","students.status","students.bulk","students.transition","students.uploadUrl","students.file.save","students.files.list","students.history","teachers.create"].includes(action)) fail(403, "Teachers and staff may register students only in their assigned classes and cannot edit or manage existing records.");
+    if(actor.role==="student" && !["student.portal.get"].includes(action)) fail(403, "Students may access only their own Student Connect dashboard.");
     if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list","students.list","students.create","attendance.create","attendance.submit","attendance.correction.request","attendance.correction.sessions","attendance.corrections.list","attendance.report","profile.get","profile.update","profile.photo.uploadUrl","profile.photo.save"].includes(action)) fail(403,"Staff accounts may access only their own profile and teacher-level functions for assigned classes.");
     if(["teacher","staff"].includes(actor.role)&&["staff.create","staff.bulk","staff.update","staff.list","staff.attendance.list","staff.leave.review","teachers.list","teachers.create"].includes(action)) fail(403,"Teachers and staff cannot administer staff or teacher records.");
     let result;
     switch (action) {
+      case "students.portal.pin.issue": result = await issueStudentPortalPin(actor, schoolId, body); break;
+      case "student.portal.get": result = await getStudentPortalData(actor, schoolId); break;
       case "staff.list": result=await listStaff(actor,schoolId); break;
       case "staff.create": result=await createStaff(actor,schoolId,body,app); break;
       case "staff.bulk": result=await bulkCreateStaff(actor,schoolId,body,app); break;
