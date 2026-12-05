@@ -1063,13 +1063,13 @@ async function enforceStudentLoginRateLimit(db, body) {
 }
 async function studentPortalLogin(body, app, req) {
   await enforceStudentLoginRateLimit(app.firestore(), body);
-  const schoolCode = requireText(body.schoolCode, "School ID", 160).toUpperCase();
+  const schoolCode = requireText(body.schoolCode, "School ID", 160);
   const studentId = requireText(body.studentId, "Student ID", 80).toUpperCase();
   const pin = requireText(body.studentPin, "Student PIN", 12);
-  if (!/^EDU-[A-Z0-9_-]{20,128}$/.test(schoolCode) || !/^EDU-STU-[A-F0-9]{10}$/.test(studentId) || !/^\d{6}$/.test(pin)) {
+  if (!/^EDU-[A-Za-z0-9_-]{20,128}$/.test(schoolCode) || !/^EDU-STU-[A-F0-9]{10}$/.test(studentId) || !/^\d{6}$/.test(pin)) {
     fail(401, "The School ID, Student ID or PIN is incorrect.");
   }
-  const match = /^EDU-([A-Z0-9_-]{20,128})$/.exec(schoolCode);
+  const match = /^EDU-([A-Za-z0-9_-]{20,128})$/.exec(schoolCode);
   const schoolId = match[1], db = app.firestore();
   const schoolSnap = await db.doc("schools/" + schoolId).get();
   if (!schoolSnap.exists || schoolSnap.data().status !== "approved" || schoolSnap.data().schoolCode !== schoolCode) fail(401, "The School ID, Student ID or PIN is incorrect.");
@@ -1157,8 +1157,8 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, action, result });
     }
     if (action === "school.identity.public") {
-      const schoolCode = cleanString(body.schoolCode, 160).toUpperCase();
-      const match = /^EDU-([A-Z0-9_-]{20,128})$/.exec(schoolCode);
+      const schoolCode = cleanString(body.schoolCode, 160);
+      const match = /^EDU-([A-Za-z0-9_-]{20,128})$/.exec(schoolCode);
       if (!match) fail(400, "Enter a valid school code.");
       const publicDb = admin.firestore(app);
       const schoolSnap = await publicDb.doc("schools/" + match[1]).get();
