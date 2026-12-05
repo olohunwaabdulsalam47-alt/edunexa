@@ -1048,7 +1048,21 @@ async function saveDashboardPreferences(actor, schoolId, body) {
   return { academicSession, dateFormat, timezone, attendanceStartTime, attendanceClosingTime, attendanceLateGraceMinutes, saved: true };
 }
 
+async function enforceStudentLoginRateLimit(db, body) {
+  const identity = [cleanString(body.schoolCode, 160).toUpperCase(), cleanString(body.studentId, 80).toUpperCase()].join("|");
+  const key = crypto.createHash("sha256").update(identity).digest("hex");
+  const ref = db.doc("studentPortalRateLimits/" + key);
+  const now = Date.now(), windowMs = 15 * 60 * 1000, maxAttempts = 8;
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref), prior = snap.exists ? snap.data() : {};
+    const startedAt = Number(prior.startedAt) || 0;
+    const count = startedAt && now - startedAt < windowMs ? Number(prior.count) || 0 : 0;
+    if (count >= maxAttempts) fail(429, "Too many sign-in attempts. Wait 15 minutes before trying again.");
+    tx.set(ref, { startedAt: count ? startedAt : now, count: count + 1, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+  });
+}
 async function studentPortalLogin(body, app, req) {
+  await enforceStudentLoginRateLimit(app.firestore(), body);
   const schoolCode = requireText(body.schoolCode, "School ID", 160).toUpperCase();
   const studentId = requireText(body.studentId, "Student ID", 80).toUpperCase();
   const pin = requireText(body.studentPin, "Student PIN", 12);
