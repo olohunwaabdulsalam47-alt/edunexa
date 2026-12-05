@@ -761,6 +761,33 @@ async function dashboardOverview(actor, schoolId) {
   };
 }
 
+async function issueSchoolLogoUpload(actor, schoolId, body) {
+  if (actor.role !== "administrator") fail(403, "Only the school administrator can upload the school logo.");
+  const contentType = cleanString(body.contentType,100).toLowerCase();
+  if (!["image/jpeg","image/png","image/webp"].includes(contentType)) fail(400,"Use a JPG, PNG or WebP school logo.");
+  const size = Number(body.size);
+  if (!Number.isFinite(size) || size < 1 || size > 2*1024*1024) fail(400,"School logos must be 2MB or smaller.");
+  const {cloudName,apiKey,apiSecret}=configureCloudinary();
+  const publicId="edunexa/schools/"+schoolId+"/branding/logo/"+crypto.randomUUID();
+  const timestamp=Math.floor(Date.now()/1000),signedParams={public_id:publicId,timestamp,type:"authenticated"};
+  return {cloudName,apiKey,timestamp,signature:cloudinary.utils.api_sign_request(signedParams,apiSecret),publicId,resourceType:"image",deliveryType:"authenticated",maxBytes:2*1024*1024};
+}
+async function saveSchoolLogo(actor, schoolId, body) {
+  if (actor.role !== "administrator") fail(403,"Only the school administrator can save the school logo.");
+  const publicId=requireText(body.publicId,"Uploaded logo ID",500);
+  const expected="edunexa/schools/"+schoolId+"/branding/logo/";
+  if (!publicId.startsWith(expected) || cleanString(body.resourceType,20)!=="image" || cleanString(body.deliveryType,20)!=="authenticated") fail(403,"The uploaded logo does not belong to this school.");
+  await actor.db.doc("schools/"+schoolId).update({schoolLogoPath:publicId,schoolLogoUpdatedAt:admin.firestore.FieldValue.serverTimestamp(),schoolLogoUpdatedBy:actor.uid});
+  await audit(actor,schoolId,"school.logo_updated",schoolId);
+  return {saved:true,logoUrl:profilePhotoUrl(publicId)};
+}
+async function removeSchoolLogo(actor, schoolId) {
+  if (actor.role !== "administrator") fail(403,"Only the school administrator can remove the school logo.");
+  await actor.db.doc("schools/"+schoolId).update({schoolLogoPath:admin.firestore.FieldValue.delete(),schoolLogoRemovedAt:admin.firestore.FieldValue.serverTimestamp(),schoolLogoRemovedBy:actor.uid});
+  await audit(actor,schoolId,"school.logo_removed",schoolId);
+  return {removed:true};
+}
+
 async function getSchoolIdentity(actor, schoolId) {
   if (!["administrator","teacher","staff","student","parent"].includes(actor.role)) fail(403, "This account cannot view school identity.");
   const snap = await actor.db.doc("schools/" + schoolId).get();
@@ -769,7 +796,7 @@ async function getSchoolIdentity(actor, schoolId) {
   return {
     schoolName: cleanString(school.schoolName, 160) || "Your School",
     schoolCode: cleanString(school.schoolCode, 40),
-    logoUrl: cleanString(school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl, 2048)
+    logoUrl: cleanString(school.schoolLogoPath ? profilePhotoUrl(school.schoolLogoPath) : (school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl), 2048)
   };
 }
 
@@ -1091,7 +1118,8 @@ async function studentPortalLogin(body, app, req) {
   }
   const customToken = await app.auth().createCustomToken(authUid, {
     edunexaRole: "student", schoolId: student.schoolId, studentRecordId: doc.id,
-    studentId, studentPinVersion: access.pinVersion
+    studentId, studentPinVersion: access.pinVersion,
+    studentMustChangePin: access.mustChangePin === true
   });
   await db.collection("platformActivity").add({
     actorUid: authUid, actorEmail: "", actorType: "student", schoolId: student.schoolId,
@@ -1112,13 +1140,29 @@ async function issueStudentPortalPin(actor, schoolId, body) {
   const pinSalt = crypto.randomBytes(16).toString("hex");
   const pinHash = crypto.scryptSync(temporaryPin, pinSalt, 64).toString("hex");
   await ref.update({
-    studentAccess: { pinHash, pinSalt, pinVersion, issuedAt: admin.firestore.FieldValue.serverTimestamp(), issuedBy: actor.uid },
+    studentAccess: { pinHash, pinSalt, pinVersion, mustChangePin: true, issuedAt: admin.firestore.FieldValue.serverTimestamp(), issuedBy: actor.uid },
     updatedAt: admin.firestore.FieldValue.serverTimestamp()
   });
   await audit(actor, schoolId, "student.portal_pin_issued", id);
   return { studentId: student.studentId || "", name: student.name || "", temporaryPin,
     note: "Share this PIN securely. It is displayed only once. Resetting it invalidates the previous PIN and active student sessions." };
 }
+async function changeStudentPortalPin(actor, schoolId, body) {
+  if (actor.role !== "student" || actor.schoolId !== schoolId || !actor.studentRecordId) fail(403, "Student access is required.");
+  const newPin = requireText(body.newPin, "New PIN", 6);
+  if (!/^\\d{6}$/.test(newPin)) fail(400, "Choose a six-digit PIN.");
+  const ref = actor.db.doc("students/" + actor.studentRecordId), snap = await ref.get();
+  if (!snap.exists || snap.data().schoolId !== schoolId || snap.data().status !== "active") fail(403, "This student account is not active.");
+  const student = snap.data(), access = student.studentAccess || {};
+  if (access.mustChangePin !== true) fail(409, "A PIN change is not currently required.");
+  const pinSalt = crypto.randomBytes(16).toString("hex");
+  const pinHash = crypto.scryptSync(newPin, pinSalt, 64).toString("hex");
+  const pinVersion = Math.max(0, Number(access.pinVersion) || 0) + 1;
+  await ref.update({ studentAccess: { ...access, pinHash, pinSalt, pinVersion, mustChangePin: false, pinChangedAt: admin.firestore.FieldValue.serverTimestamp() }, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+  await actor.db.collection("platformActivity").add({ actorUid: actor.uid, actorEmail: "", actorType: "student", schoolId, action: "student.portal_pin_changed", targetId: actor.studentRecordId, outcome: "success", source: "edunexa-workflows-api", createdAt: admin.firestore.FieldValue.serverTimestamp() });
+  return { changed: true, note: "Your PIN has been changed. Sign in again with your new PIN." };
+}
+
 async function getStudentPortalData(actor, schoolId) {
   if (actor.role !== "student" || actor.schoolId !== schoolId || !actor.studentRecordId) fail(403, "Student access is required.");
   const studentSnap = await actor.db.doc("students/" + actor.studentRecordId).get();
@@ -1138,8 +1182,12 @@ async function getStudentPortalData(actor, schoolId) {
   }
   attendance.sort((a,b) => b.date.localeCompare(a.date));
   const counted = totals.present + totals.absent + totals.late + totals.excused + totals.left_early;
+  const schoolSnap = await actor.db.doc("schools/" + schoolId).get();
+  const school = schoolSnap.exists ? schoolSnap.data() || {} : {};
   return {
-    student: { studentId: student.studentId || "", name: student.name || "", className: student.className || "", academicSession: student.academicSession || "", schoolCode: student.schoolCode || "", photoUrl: "" },
+    student: { studentId: student.studentId || "", name: student.name || "", className: student.className || "", academicSession: student.academicSession || "", schoolCode: student.schoolCode || school.schoolCode || "", photoUrl: "" },
+    school: { schoolName: cleanString(school.schoolName,160) || "Your School", schoolCode: cleanString(school.schoolCode,160), logoUrl: cleanString(school.schoolLogoPath ? profilePhotoUrl(school.schoolLogoPath) : (school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl),2048) },
+    mustChangePin: student.studentAccess?.mustChangePin === true,
     attendance: attendance.slice(0, 500), totals,
     attendanceRate: counted ? Math.round(((totals.present + totals.late) / counted) * 100) : 0
   };
@@ -1181,12 +1229,16 @@ export default async function handler(req, res) {
     if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && !["teacher","staff"].includes(actor.role)) fail(403, "Only an authorized teacher or assigned staff member can record or submit attendance.");
     if (["attendance.approve", "attendance.correction.review"].includes(action) && actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance or review corrections.");
     if (["teacher","staff"].includes(actor.role) && ["students.update","students.status","students.bulk","students.transition","students.uploadUrl","students.file.save","students.files.list","students.history","teachers.create"].includes(action)) fail(403, "Teachers and staff may register students only in their assigned classes and cannot edit or manage existing records.");
-    if(actor.role==="student" && !["student.portal.get"].includes(action)) fail(403, "Students may access only their own Student Connect dashboard.");
-    if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list","students.list","students.create","attendance.create","attendance.submit","attendance.correction.request","attendance.correction.sessions","attendance.corrections.list","attendance.report","profile.get","profile.update","profile.photo.uploadUrl","profile.photo.save"].includes(action)) fail(403,"Staff accounts may access only their own profile and teacher-level functions for assigned classes.");
+    if(actor.role==="student" && !["student.portal.get","student.portal.pin.change"].includes(action)) fail(403, "Students may access only their own Student Connect dashboard.");
+    if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list","students.list","students.create","attendance.create","attendance.submit","attendance.correction.request","attendance.correction.sessions","attendance.corrections.list","attendance.report","profile.get","profile.update","profile.photo.uploadUrl","profile.photo.save","school.identity.get"].includes(action)) fail(403,"Staff accounts may access only their own profile and teacher-level functions for assigned classes.");
     if(["teacher","staff"].includes(actor.role)&&["staff.create","staff.bulk","staff.update","staff.list","staff.attendance.list","staff.leave.review","teachers.list","teachers.create"].includes(action)) fail(403,"Teachers and staff cannot administer staff or teacher records.");
     let result;
     switch (action) {
       case "students.portal.pin.issue": result = await issueStudentPortalPin(actor, schoolId, body); break;
+      case "student.portal.pin.change": result = await changeStudentPortalPin(actor, schoolId, body); break;
+      case "school.logo.uploadUrl": result = await issueSchoolLogoUpload(actor, schoolId, body); break;
+      case "school.logo.save": result = await saveSchoolLogo(actor, schoolId, body); break;
+      case "school.logo.remove": result = await removeSchoolLogo(actor, schoolId); break;
       case "student.portal.get": result = await getStudentPortalData(actor, schoolId); break;
       case "staff.list": result=await listStaff(actor,schoolId); break;
       case "staff.create": result=await createStaff(actor,schoolId,body,app); break;
