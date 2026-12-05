@@ -1221,7 +1221,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, action, result: {
         schoolName: cleanString(school.schoolName, 160) || "Your School",
         schoolCode: cleanString(school.schoolCode, 160),
-        logoUrl: cleanString(school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl, 2048)
+        logoUrl: cleanString(school.schoolLogoPath ? profilePhotoUrl(school.schoolLogoPath) : (school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl), 2048)
       }});
     }
     const actor = await authenticate(req, app);
