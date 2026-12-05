@@ -535,7 +535,7 @@ loginForm.addEventListener("submit",async event=>{
  });
 $("changeStudentPinForm").addEventListener("submit",async event=>{
  event.preventDefault();const pin=$("newStudentPin").value.trim(),confirmPin=$("confirmStudentPin").value.trim(),button=$("saveStudentPin"),status=$("studentPinChangeStatus");
- if(!/^\\d{6}$/.test(pin)){status.textContent="Enter exactly six digits.";return;}
+ if(!/^\d{6}$/.test(pin)){status.textContent="Enter exactly six digits.";return;}
  if(pin!==confirmPin){status.textContent="The two PIN entries do not match.";return;}
  button.disabled=true;status.textContent="Saving your new PIN securely…";
  try{const result=await request("student.portal.pin.change",{newPin:pin},true);await signOut(auth);$("dashboardSection").style.display="none";$("loginSection").style.display="block";$("changeStudentPinForm").reset();$("studentPin").value="";loginNotice.classList.remove("error");loginNotice.textContent=result.note+" Use your Student ID and new PIN to sign in again.";}
