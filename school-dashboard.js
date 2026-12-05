@@ -266,7 +266,7 @@ onAuthStateChanged(auth,async user=>{
         classSelect.innerHTML=teacherClasses.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("");
         classInput.replaceWith(classSelect);
         const intro=document.querySelector("#register .page-intro p");
-        if(intro)intro.textContent="Register a new student in one of your assigned classes. EDUNEXA will generate the Student ID securely.";
+        if(intro)intro.textContent="Register a new student in one of your assigned classes. EDUNEXA will generate the Student ID securely.";const registrationHelp=$("studentRegistrationHelp");if(registrationHelp&&isTeacher)registrationHelp.textContent="Enter the student and parent/guardian details. Parent Connect account setup is completed by the Administrator after registration.";
         const profileHeading=document.querySelector("#profile .page-intro h1");if(profileHeading)profileHeading.textContent=isStaff?"My Staff Profile":"My Teacher Profile";
         const identityLabel=document.querySelector('label[for="teacherProfileIdentity"]');if(identityLabel)identityLabel.textContent=isStaff?"Email / Staff ID":"Email / Teacher ID";
       }
