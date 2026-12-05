@@ -167,6 +167,59 @@ async function inspectParentAccount(actor,body,firebase){
   }
   return {email:user.email||email,displayName:clean(user.displayName,120),role,status,message,parentName:clean(parent?.name,120),parentStatus:clean(parent?.status,24),linkedChildren};
 }
+
+async function convertUnassignedParentAccount(actor,body,firebase){
+  const email=clean(body.parentEmail,160).toLowerCase();
+  const identifier=clean(body.studentRecordId,128);
+  if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!identifier)
+    fail(400,"Parent email and student ID are required.");
+  const student=await resolveStudentRecord(actor.db,actor.schoolId,identifier);
+  const data=student.snap.data();
+  if(data.status!=="active")fail(409,"Only an active student can be linked to a parent account.");
+  const guardian=data.guardian&&typeof data.guardian==="object"?data.guardian:{};
+  const savedGuardianEmail=clean(guardian.email||guardian.parentEmail||data.guardianEmail||data.parentEmail,160).toLowerCase();
+  if(!savedGuardianEmail||savedGuardianEmail!==email)
+    fail(403,"The email does not match the guardian email saved on this student record. Review the student profile before proceeding.");
+  let user;
+  try{user=await firebase.auth().getUserByEmail(email);}
+  catch(error){if(error.code==="auth/user-not-found")fail(404,"No EDUNEXA account was found for this email.");throw error;}
+  if(user.disabled)fail(403,"This account is disabled and cannot be converted.");
+  const claims=user.customClaims||{};
+  if(claims.edunexaRole||claims.schoolId||Object.keys(claims).length)
+    fail(409,"This account already has account permissions. It cannot be converted through this workflow.");
+  const parentRef=actor.db.doc("parents/"+user.uid);
+  const [parentSnap,teacherSnap,staffSnap,studentAccountSnap,adminSnap,schoolSnap]=await Promise.all([
+    parentRef.get(),actor.db.doc("teachers/"+user.uid).get(),actor.db.doc("staff/"+user.uid).get(),
+    actor.db.doc("students/"+user.uid).get(),actor.db.doc("admins/"+user.uid).get(),actor.db.doc("schools/"+user.uid).get()
+  ]);
+  if(parentSnap.exists||teacherSnap.exists||staffSnap.exists||studentAccountSnap.exists||adminSnap.exists||schoolSnap.exists)
+    fail(409,"This account is already connected to an EDUNEXA profile. Administrator review is required.");
+  const parentName=clean(guardian.name,120)||clean(user.displayName,120)||"Parent";
+  await actor.db.runTransaction(async tx=>{
+    const freshParent=await tx.get(parentRef);
+    if(freshParent.exists)fail(409,"A parent profile already exists for this account.");
+    tx.create(parentRef,{
+      schoolId:actor.schoolId,email,name:parentName,phone:clean(guardian.phone,40),
+      relationship:clean(guardian.relationship,40),linkedStudents:[student.id],status:"active",
+      createdBy:actor.uid,createdAt:admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt:admin.firestore.FieldValue.serverTimestamp()
+    });
+  });
+  try{
+    await firebase.auth().setCustomUserClaims(user.uid,{edunexaRole:"parent",schoolId:actor.schoolId,parentName});
+  }catch(error){
+    await parentRef.delete().catch(()=>{});
+    throw error;
+  }
+  await actor.db.collection("platformActivity").add({
+    schoolId:actor.schoolId,actorUid:actor.uid,actorType:"administrator",
+    action:"parent.account.converted_and_linked",targetId:student.id,
+    details:{parentEmail:email,parentUid:user.uid},createdAt:admin.firestore.FieldValue.serverTimestamp(),
+    source:"portal-services-api"
+  });
+  return {converted:true,linked:true,parentEmail:email,parentName,studentId:data.studentId||"",studentName:clean(data.name,120)};
+}
+
 async function linkVerifiedParentAccount(actor,body,firebase){
   const email=clean(body.parentEmail,160).toLowerCase();
   const studentIdentifier=clean(body.studentRecordId,128);
@@ -289,6 +342,7 @@ export default async function handler(req,res){
     else if(action==="portal.notification.create")result=await createPortalNotification(actor,body);
     else if(action==="parent.account.inspect")result=await inspectParentAccount(actor,body,firebase);
     else if(action==="parent.account.link")result=await linkVerifiedParentAccount(actor,body,firebase);
+    else if(action==="parent.account.convert")result=await convertUnassignedParentAccount(actor,body,firebase);
     else fail(404,"Unknown portal service action.");
     return res.status(200).json({ok:true,action,result});
   }catch(error){
