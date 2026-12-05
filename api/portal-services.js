@@ -50,14 +50,24 @@ async function schoolIdentity(db,schoolId){
   return {schoolName:clean(s.schoolName,160)||"Your School",schoolCode:clean(s.schoolCode,160),
     logoUrl:clean(s.schoolLogoUrl||s.logoUrl||s.branding?.logoUrl,2048)};
 }
+async function resolveStudentRecord(db,schoolId,identifier){
+  let ref=db.doc("students/"+identifier),snap=await ref.get();
+  if(!snap.exists){
+    const matches=await db.collection("students").where("schoolId","==",schoolId).where("studentId","==",identifier.toUpperCase()).limit(2).get();
+    if(matches.size!==1)fail(404,"Student not found. Enter the Firestore record ID or the EDUNEXA Student ID.");
+    ref=matches.docs[0].ref;snap=matches.docs[0];
+  }
+  if(snap.data().schoolId!==schoolId)fail(404,"Student not found in this school.");
+  return {ref,snap,id:snap.id};
+}
 async function issueParentInvite(actor,body){
   const studentRecordId=clean(body.studentRecordId,128),parentEmail=clean(body.parentEmail,160).toLowerCase();
   if(!studentRecordId||!parentEmail||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) fail(400,"Enter a valid student record ID and parent email.");
-  const ref=actor.db.doc("students/"+studentRecordId),snap=await ref.get();
-  if(!snap.exists||snap.data().schoolId!==actor.schoolId||snap.data().status!=="active") fail(404,"Active student not found in this school.");
+  const resolved=await resolveStudentRecord(actor.db,actor.schoolId,studentRecordId),snap=resolved.snap;
+  if(snap.data().status!=="active") fail(404,"Active student not found in this school.");
   const code=crypto.randomBytes(5).toString("hex").toUpperCase(),codeHash=hash(code);
   const inviteRef=actor.db.doc("parentInvitations/"+codeHash);
-  await inviteRef.create({schoolId:actor.schoolId,studentRecordId,parentEmail,createdBy:actor.uid,
+  await inviteRef.create({schoolId:actor.schoolId,studentRecordId:resolved.id,parentEmail,createdBy:actor.uid,
     status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),
     expiresAt:admin.firestore.Timestamp.fromMillis(Date.now()+7*24*60*60*1000)});
   await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,
@@ -145,10 +155,10 @@ async function publishResult(actor,body){
 async function createPortalNotification(actor,body){
   const studentRecordId=clean(body.studentRecordId,128),title=clean(body.title,120),message=clean(body.message,1200);
   if(!studentRecordId||!title||!message) fail(400,"Student, notification title and message are required.");
-  const student=await actor.db.doc("students/"+studentRecordId).get();
-  if(!student.exists||student.data().schoolId!==actor.schoolId||student.data().status!=="active") fail(404,"Active student not found.");
+  const resolved=await resolveStudentRecord(actor.db,actor.schoolId,studentRecordId),student=resolved.snap;
+  if(student.data().status!=="active") fail(404,"Active student not found.");
   const ref=actor.db.collection("portalNotifications").doc();
-  await ref.create({schoolId:actor.schoolId,studentRecordId,title,message,status:"sent",
+  await ref.create({schoolId:actor.schoolId,studentRecordId:resolved.id,title,message,status:"sent",
     createdBy:actor.uid,createdAt:admin.firestore.FieldValue.serverTimestamp()});
   return {notificationId:ref.id,status:"sent"};
 }
