@@ -67,6 +67,19 @@ function loadOverview(){
  })().finally(()=>{overviewRequest=null;});
  return overviewRequest;
 }
+
+async function loadSchoolIdentity(){
+ const nameNode=$("schoolIdentityName"),statusNode=$("schoolIdentityStatus"),markNode=$("schoolIdentityMark");
+ if(!nameNode)return;
+ try{
+  const identity=await api("school.identity.get");
+  nameNode.textContent=identity.schoolName||"Your School";
+  const caption=$("schoolIdentityCaption");if(caption)caption.textContent=identity.schoolCode?"School workspace · "+identity.schoolCode:"Verified school workspace";
+  if(identity.logoUrl){markNode.innerHTML='<img src="'+esc(identity.logoUrl)+'" alt="School logo">';}
+  statusNode.textContent="CONNECTED";
+ }catch(error){nameNode.textContent="School identity unavailable";statusNode.textContent="RETRY";statusNode.title=error.message||"Could not load school identity";}
+}
+
 async function loadSchoolSettings(){
  await loadOwnProfile();
  const d=await api("school.preferences.get"),p=d.preferences||{};
@@ -213,6 +226,7 @@ $("teacherStaffCheckOut").addEventListener("click",()=>recordTeacherStaffAttenda
 onAuthStateChanged(auth,async user=>{
   if(!user){location.replace("./school-login.html");return;}
   currentUser=user;
+  loadSchoolIdentity().catch(()=>{});
   notice("Checking your secure EDUNEXA account…");
   try{
     const token=await user.getIdTokenResult(true);
