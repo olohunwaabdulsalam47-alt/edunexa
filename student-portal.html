@@ -321,6 +321,17 @@ th{background:#f1f6f2;color:var(--green)}
   <span class="school-identity-state" id="studentDashboardSchoolState">SCHOOL</span>
 </div>
 
+  <section class="panel" id="pinChangeRequired" hidden style="border:2px solid #d6ad50">
+    <h3>Set Your Private Student PIN</h3>
+    <p class="panel-description">Your school issued a temporary PIN. Before using Student Connect, create a new six-digit PIN that only you know.</p>
+    <form id="changeStudentPinForm">
+      <div class="field"><label for="newStudentPin">New six-digit PIN</label><input id="newStudentPin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required></div>
+      <div class="field"><label for="confirmStudentPin">Confirm new PIN</label><input id="confirmStudentPin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required></div>
+      <button class="primary-btn" id="saveStudentPin" type="submit">SAVE MY NEW PIN</button>
+      <p class="help" id="studentPinChangeStatus" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
   <div class="dashboard-top">
     <div class="welcome">
       <span style="color:var(--green2);font-size:11px;font-weight:800;letter-spacing:1px">
@@ -491,7 +502,11 @@ async function request(action,payload={},authenticated=false){
  return data.result;
 }
 function renderStudentDashboard(data){
- const s=data.student,t=data.totals;
+ const s=data.student,t=data.totals,school=data.school||{};
+ $("studentDashboardSchoolName").textContent=school.schoolName||"Your School";
+ $("studentDashboardSchoolCaption").textContent=school.schoolCode?"School Code · "+school.schoolCode:"Verified school identity";
+ $("studentDashboardSchoolState").textContent="CONNECTED";
+ const logo=$("studentDashboardSchoolLogo");if(school.logoUrl){logo.innerHTML='<img src="'+school.logoUrl.replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'" alt="School logo">';}else{logo.textContent="🏫";}
  $("displayStudentName").textContent=s.name;$("profileName").textContent=s.name;$("profileId").textContent=s.studentId;$("profileSchool").textContent=s.schoolCode;$("profileClass").textContent=s.className||"Not recorded";
  $("presentCount").textContent=t.present;$("absentCount").textContent=t.absent;$("lateCount").textContent=t.late;$("attendanceRate").textContent=data.attendanceRate+"%";
  const sessions=[...new Set(data.attendance.map(x=>x.academicSession).filter(Boolean))];
@@ -511,10 +526,22 @@ loginForm.addEventListener("submit",async event=>{
    const data=await request("student.portal.get",{},true);
    renderStudentDashboard(data);
    $("loginSection").style.display="none";$("dashboardSection").style.display="block";
-   loginNotice.textContent="Student verification successful.";
+   const forcePin=data.mustChangePin===true;
+   $("pinChangeRequired").hidden=!forcePin;
+   document.querySelectorAll("#dashboardSection > :not(#studentDashboardSchoolIdentity):not(#pinChangeRequired)").forEach(node=>node.hidden=forcePin);
+   loginNotice.textContent=forcePin?"Your temporary PIN must be changed before you can continue.":"Student verification successful.";
   }catch(error){await signOut(auth).catch(()=>{});loginNotice.textContent=loginStage+": "+error.message;loginNotice.classList.add("error");}
   finally{loginButton.disabled=false;loginButton.textContent="SECURE SIGN IN →";}
  });
+$("changeStudentPinForm").addEventListener("submit",async event=>{
+ event.preventDefault();const pin=$("newStudentPin").value.trim(),confirmPin=$("confirmStudentPin").value.trim(),button=$("saveStudentPin"),status=$("studentPinChangeStatus");
+ if(!/^\\d{6}$/.test(pin)){status.textContent="Enter exactly six digits.";return;}
+ if(pin!==confirmPin){status.textContent="The two PIN entries do not match.";return;}
+ button.disabled=true;status.textContent="Saving your new PIN securely…";
+ try{const result=await request("student.portal.pin.change",{newPin:pin},true);await signOut(auth);$("dashboardSection").style.display="none";$("loginSection").style.display="block";$("changeStudentPinForm").reset();$("studentPin").value="";loginNotice.classList.remove("error");loginNotice.textContent=result.note+" Use your Student ID and new PIN to sign in again.";}
+ catch(error){status.textContent=error.message||"Your PIN could not be changed.";}
+ finally{button.disabled=false;}
+});
 $("logoutButton").addEventListener("click",async()=>{await signOut(auth);$("dashboardSection").style.display="none";$("loginSection").style.display="block";loginForm.reset();loginNotice.textContent="You have signed out securely.";});
 $("downloadReport").addEventListener("click",()=>{});
 $("footerYear").textContent=new Date().getFullYear();
