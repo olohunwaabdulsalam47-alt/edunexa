@@ -269,7 +269,7 @@ async function requestAdditionalChild(actor,body){
     fail(409,"A request for this child is already awaiting school approval.");
   const ref=col.doc();
   await ref.create({schoolId:actor.schoolId,parentUid:actor.uid,parentEmail:clean(parent.email,160),parentName:clean(parent.name,120),
-    studentRecordId:doc.id,studentId,studentName:clean(student.name,120),className:clean(student.className,80),
+    studentRecordId:doc.id,studentId,dateOfBirth,studentName:clean(student.name,120),className:clean(student.className,80),
     status:"pending",requestedAt:admin.firestore.FieldValue.serverTimestamp()});
   await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,actorType:"parent",
     action:"parent.child_link.requested",targetId:ref.id,createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
@@ -293,7 +293,11 @@ async function reviewParentChildLinkRequest(actor,body){
     const [pSnap,sSnap]=await Promise.all([tx.get(parentRef),tx.get(studentRef)]);
     if(!pSnap.exists||!sSnap.exists)fail(409,"The parent or student record is no longer available.");
     const p=pSnap.data(),s=sSnap.data(),linked=Array.isArray(p.linkedStudents)?p.linkedStudents:[];
+    const guardian=s.guardian&&typeof s.guardian==="object"?s.guardian:{};
+    const guardianEmail=clean(guardian.email||guardian.parentEmail||s.guardianEmail||s.parentEmail,160).toLowerCase();
+    const parentEmail=clean(p.email,160).toLowerCase();
     if(p.schoolId!==actor.schoolId||p.status!=="active"||s.schoolId!==actor.schoolId||s.status!=="active")fail(409,"The parent or student account is no longer eligible.");
+    if(!req.dateOfBirth||clean(s.dateOfBirth,10)!==req.dateOfBirth||!guardianEmail||guardianEmail!==parentEmail||guardianEmail!==clean(req.parentEmail,160).toLowerCase()||clean(s.studentId,80).toUpperCase()!==clean(req.studentId,80).toUpperCase())fail(409,"The student's date of birth or guardian details have changed. Ask the parent to submit a new request.");
     if(linked.includes(req.studentRecordId))fail(409,"This child is already linked to this parent.");
     if(linked.length>=10)fail(409,"This parent account has reached the ten-child limit.");
     tx.update(parentRef,{linkedStudents:admin.firestore.FieldValue.arrayUnion(req.studentRecordId),updatedAt:admin.firestore.FieldValue.serverTimestamp(),lastLinkedBy:actor.uid});
