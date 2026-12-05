@@ -747,6 +747,19 @@ async function dashboardOverview(actor, schoolId) {
     activity: activities
   };
 }
+
+async function getSchoolIdentity(actor, schoolId) {
+  if (!["administrator","teacher","staff","student","parent"].includes(actor.role)) fail(403, "This account cannot view school identity.");
+  const snap = await actor.db.doc("schools/" + schoolId).get();
+  if (!snap.exists) fail(404, "The connected school was not found.");
+  const school = snap.data() || {};
+  return {
+    schoolName: cleanString(school.schoolName, 160) || "Your School",
+    schoolCode: cleanString(school.schoolCode, 40),
+    logoUrl: cleanString(school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl, 2048)
+  };
+}
+
 async function getDashboardPreferences(actor, schoolId) {
   if (actor.role !== "administrator") fail(403, "Only the school administrator can view school preferences.");
   const snap = await actor.db.doc("schools/" + schoolId).get();
@@ -1056,6 +1069,8 @@ export default async function handler(req, res) {
 
       case "dashboard.overview":
         result = await dashboardOverview(actor, schoolId); break;
+      case "school.identity.get":
+        result = await getSchoolIdentity(actor, schoolId); break;
       case "school.preferences.get":
         result = await getDashboardPreferences(actor, schoolId); break;
       case "profile.get":
