@@ -140,7 +140,7 @@ async function linkAdditionalChild(actor,body){
 }
 async function inspectParentAccount(actor,body,firebase){
   const email=clean(body.parentEmail,160).toLowerCase();
-  if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) fail(400,"Enter a valid parent email address.");
+  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400,"Enter a valid parent email address.");
   let user;
   try{user=await firebase.auth().getUserByEmail(email);}
   catch(error){if(error.code==="auth/user-not-found")fail(404,"No EDUNEXA account was found for this email.");throw error;}
@@ -170,7 +170,7 @@ async function inspectParentAccount(actor,body,firebase){
 async function linkVerifiedParentAccount(actor,body,firebase){
   const email=clean(body.parentEmail,160).toLowerCase();
   const studentIdentifier=clean(body.studentRecordId,128);
-  if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!studentIdentifier)fail(400,"Parent email and student ID are required.");
+  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!studentIdentifier)fail(400,"Parent email and student ID are required.");
   const student=await resolveStudentRecord(actor.db,actor.schoolId,studentIdentifier);
   if(student.snap.data().status!=="active")fail(409,"Only an active student can be linked to a parent account.");
   let user;
@@ -286,7 +286,9 @@ export default async function handler(req,res){
     }
     const actor=await adminActor(req,firebase);
     if(action==="academic.result.publish")result=await publishResult(actor,body);
-    else if(action==="portal.notification.create")result=await createPortalNotification(actor,body);\n    else if(action==="parent.account.inspect")result=await inspectParentAccount(actor,body,firebase);\n    else if(action==="parent.account.link")result=await linkVerifiedParentAccount(actor,body,firebase);
+    else if(action==="portal.notification.create")result=await createPortalNotification(actor,body);
+    else if(action==="parent.account.inspect")result=await inspectParentAccount(actor,body,firebase);
+    else if(action==="parent.account.link")result=await linkVerifiedParentAccount(actor,body,firebase);
     else fail(404,"Unknown portal service action.");
     return res.status(200).json({ok:true,action,result});
   }catch(error){
