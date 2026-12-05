@@ -508,7 +508,7 @@ async function request(action,payload={},authenticated=false){
  return data.result;
 }
 async function loadStudentSchoolIdentity(){
- const code=$("schoolCode").value.trim().toUpperCase();if(!code)return;
+ const code=$("schoolCode").value.trim();if(!code)return;
  try{const result=await request("school.identity.public",{schoolCode:code});$("studentSchoolName").textContent=result.schoolName;$("studentSchoolCaption").textContent="Verified school · "+result.schoolCode;$("studentSchoolState").textContent="VERIFIED";if(result.logoUrl){const img=document.createElement("img");img.src=result.logoUrl;img.alt="School logo";$("studentSchoolLogo").replaceChildren(img);}}
  catch(error){$("studentSchoolName").textContent="School not verified";$("studentSchoolCaption").textContent=error.message;$("studentSchoolState").textContent="CHECK ID";}
 }
