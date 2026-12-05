@@ -9,10 +9,9 @@
  *   attendance.correction.request | attendance.correction.review
  *   attendance.report
  *
- * This API is additive. It does not modify Firestore Rules or migrate existing
- * documents. School administrators can access only the school they own.
- * Teacher-specific permissions remain disabled until the staff schema and
- * assignment model are verified. OMNIADMIN remains read-only.
+ * This API uses server-side Firebase Admin access and enforces role, school,
+ * and class-assignment checks for each supported action. It does not modify
+ * Firestore Rules or migrate existing documents. OMNIADMIN remains read-only.
  */
 import admin from "firebase-admin";
 import { v2 as cloudinary } from "cloudinary";
