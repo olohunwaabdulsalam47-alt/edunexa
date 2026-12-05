@@ -133,8 +133,8 @@ async function publishResult(actor,body){
   const subjects=Array.isArray(body.subjects)?body.subjects:[];
   if(!studentRecordId||!session||!term||!subjects.length||subjects.length>30) fail(400,"Student, academic session, term and at least one subject are required.");
   if(!/^\d{4}\/\d{4}$/.test(session)) fail(400,"Academic session must use YYYY/YYYY.");
-  const student=await actor.db.doc("students/"+studentRecordId).get();
-  if(!student.exists||student.data().schoolId!==actor.schoolId||student.data().status!=="active") fail(404,"Active student not found.");
+  const resolved=await resolveStudentRecord(actor.db,actor.schoolId,studentRecordId),student=resolved.snap;
+  if(student.data().status!=="active") fail(404,"Active student not found.");
   const cleanSubjects=subjects.map(row=>{
     const subject=clean(row.subject,80),ca=Number(row.ca),exam=Number(row.exam);
     if(!subject||!Number.isFinite(ca)||!Number.isFinite(exam)||ca<0||exam<0||ca>100||exam>100||ca+exam>100)
@@ -143,10 +143,13 @@ async function publishResult(actor,body){
     return {subject,ca,exam,total,grade,remark:clean(row.remark,160)};
   });
   const ref=actor.db.collection("academicResults").doc();
-  await ref.create({schoolId:actor.schoolId,studentRecordId,studentId:student.data().studentId||"",
+  await ref.create({schoolId:actor.schoolId,studentRecordId:resolved.id,studentId:student.data().studentId||"",
     studentName:student.data().name||"",className:student.data().className||"",academicSession:session,term,
     subjects:cleanSubjects,status:"published",publishedBy:actor.uid,
     createdAt:admin.firestore.FieldValue.serverTimestamp(),publishedAt:admin.firestore.FieldValue.serverTimestamp()});
+  await actor.db.collection("portalNotifications").add({schoolId:actor.schoolId,studentRecordId:resolved.id,
+    title:"Academic results published",message:"Your "+term+" results for "+session+" are now available in Student Connect and Parent Connect.",
+    status:"sent",createdBy:actor.uid,createdAt:admin.firestore.FieldValue.serverTimestamp()});
   await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,
     actorType:"administrator",action:"academic.result.published",targetId:ref.id,
     createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
