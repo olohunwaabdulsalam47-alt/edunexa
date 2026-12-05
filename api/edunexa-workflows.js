@@ -1087,14 +1087,16 @@ async function staffAttendance(actor,schoolId,body){
   const date=cleanString(body.date,10)||new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Lagos",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))fail(400,"Attendance date must use YYYY-MM-DD.");
   const ref=actor.db.doc("staffAttendance/"+schoolId+"_"+actor.uid+"_"+date);
-  const snap=await ref.get(),old=snap.exists?snap.data():{};
   const mode=body.mode==="check_out"?"check_out":"check_in";
-  if(mode==="check_in"&&old.checkInAt)fail(409,"You have already checked in today.");
-  if(mode==="check_out"&&!old.checkInAt)fail(409,"Check in before checking out.");
-  if(mode==="check_out"&&old.checkOutAt)fail(409,"You have already checked out today.");
   const stamp=admin.firestore.FieldValue.serverTimestamp();
-  await ref.set({schoolId,uid:actor.uid,staffId:actor.staffId||actor.teacherId||"",name:actor.staffName||actor.teacherName||"",
-    role:actor.role,date,...(mode==="check_in"?{checkInAt:stamp}:{checkOutAt:stamp}),updatedAt:stamp},{merge:true});
+  await actor.db.runTransaction(async tx=>{
+    const snap=await tx.get(ref),old=snap.exists?snap.data():{};
+    if(mode==="check_in"&&old.checkInAt)fail(409,"You have already checked in today.");
+    if(mode==="check_out"&&!old.checkInAt)fail(409,"Check in before checking out.");
+    if(mode==="check_out"&&old.checkOutAt)fail(409,"You have already checked out today.");
+    tx.set(ref,{schoolId,uid:actor.uid,staffId:actor.staffId||actor.teacherId||"",name:actor.staffName||actor.teacherName||"",
+      role:actor.role,date,...(mode==="check_in"?{checkInAt:stamp}:{checkOutAt:stamp}),updatedAt:stamp},{merge:true});
+  });
   await audit(actor,schoolId,"staff.attendance."+mode,ref.id);
   return {date,mode,saved:true};
 }
