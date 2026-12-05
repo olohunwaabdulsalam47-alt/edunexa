@@ -501,15 +501,18 @@ function renderStudentDashboard(data){
 }
 loginForm.addEventListener("submit",async event=>{
   event.preventDefault();loginButton.disabled=true;loginButton.textContent="VERIFYING…";loginNotice.textContent="Verifying your Student ID and PIN…";
+  let loginStage="Student ID and PIN verification";
   try{
    const credentials={studentId:$("studentId").value.trim().toUpperCase(),pin:$("studentPin").value.trim()};
    const login=await request("student.portal.login",credentials);
+   loginStage="Firebase secure session creation";
    await signInWithCustomToken(auth,login.customToken);
+   loginStage="Loading student attendance profile";
    const data=await request("student.portal.get",{},true);
    renderStudentDashboard(data);
    $("loginSection").style.display="none";$("dashboardSection").style.display="block";
    loginNotice.textContent="Student verification successful.";
-  }catch(error){await signOut(auth).catch(()=>{});loginNotice.textContent=error.message;loginNotice.classList.add("error");}
+  }catch(error){await signOut(auth).catch(()=>{});loginNotice.textContent=loginStage+": "+error.message;loginNotice.classList.add("error");}
   finally{loginButton.disabled=false;loginButton.textContent="SECURE SIGN IN →";}
  });
 $("logoutButton").addEventListener("click",async()=>{await signOut(auth);$("dashboardSection").style.display="none";$("loginSection").style.display="block";loginForm.reset();loginNotice.textContent="You have signed out securely.";});
