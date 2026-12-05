@@ -45,8 +45,8 @@ async function portalActor(req,firebase) {
   fail(403,"This portal account does not have permission.");
 }
 async function schoolIdFromCode(db,schoolCode){
-  const code=clean(schoolCode,160).toUpperCase();
-  const match=/^EDU-([A-Za-z0-9_-]{20,128})$/.exec(code);
+  const code=clean(schoolCode,160);
+  const match=/^EDU-([A-Za-z0-9_-]{20,128})$/i.exec(code);
   if(!match)fail(400,"Enter a valid school code.");
   const direct=await db.doc("schools/"+match[1]).get();
   if(direct.exists&&direct.data().schoolCode===code&&direct.data().status==="approved")return direct.id;
