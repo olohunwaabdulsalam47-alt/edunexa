@@ -1150,7 +1150,7 @@ async function issueStudentPortalPin(actor, schoolId, body) {
 async function changeStudentPortalPin(actor, schoolId, body) {
   if (actor.role !== "student" || actor.schoolId !== schoolId || !actor.studentRecordId) fail(403, "Student access is required.");
   const newPin = requireText(body.newPin, "New PIN", 6);
-  if (!/^\\d{6}$/.test(newPin)) fail(400, "Choose a six-digit PIN.");
+  if (!/^\d{6}$/.test(newPin)) fail(400, "Choose a six-digit PIN.");
   const ref = actor.db.doc("students/" + actor.studentRecordId), snap = await ref.get();
   if (!snap.exists || snap.data().schoolId !== schoolId || snap.data().status !== "active") fail(403, "This student account is not active.");
   const student = snap.data(), access = student.studentAccess || {};
