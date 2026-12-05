@@ -515,7 +515,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 <div id="studentManager" class="modal-backdrop" hidden>
   <div class="panel" style="width:min(900px,96vw);max-height:90vh;overflow:auto">
     <div class="panel-heading"><h2 id="managerTitle">Student Profile</h2><button class="btn light small" id="closeStudentManager" type="button">Close</button></div>
-    <div class="panel" style="margin:14px 0;background:#f4f8f5;border:1px solid #dce8df"><h3 style="margin-bottom:8px">Student Connect Access</h3><p class="help" style="text-align:left">Issue or reset the student's six-digit Student Connect PIN. The temporary PIN is shown once; share it privately with the student or guardian.</p><button class="btn gold" id="issueStudentPin" type="button">Issue / Reset Student PIN</button><p class="help" id="studentPinResult" role="status" aria-live="polite"></p></div>
+    <div class="panel" style="margin:14px 0;background:#f4f8f5;border:1px solid #dce8df"><h3 style="margin-bottom:8px">Student Connect Access</h3><p class="help" style="text-align:left">Issue or reset the student's six-digit Student Connect PIN. The temporary PIN is shown once; share it privately with the student or guardian.</p><button class="btn gold" id="issueStudentPin" type="button">Issue / Reset Student PIN</button><p class="help" id="studentPinResult" role="status" aria-live="polite"></p><div id="studentPinActions" class="form-actions" hidden><button type="button" class="btn light small" id="copyStudentPin">Copy PIN details</button><a class="btn light small" id="shareStudentPinWhatsApp" href="#" target="_blank" rel="noopener">Share via WhatsApp</a></div></div>
     <form id="editStudentForm">
       <input type="hidden" id="editStudentRecordId">
       <div class="form-grid">
@@ -675,6 +675,15 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
       <div class="field"><label>Administrator ID</label><input id="settingAdminId" readonly></div>
     </div>
     <p class="help">School identity and ownership are protected. Changes to ownership or administrator identity require the platform's verified support process.</p>
+  </div>
+  <div class="panel" id="schoolLogoSettingsPanel">
+    <div class="panel-heading"><h3>School Logo</h3><span class="pill">Shown across school dashboards</span></div>
+    <div class="form-grid"><div class="field">
+      <div id="schoolLogoPreview" class="photo-preview-box"><span style="font-size:34px">🏫</span><strong>No school logo uploaded</strong></div>
+      <label for="schoolLogoFile">Choose school logo (JPG, PNG or WebP; max 2MB)</label><input id="schoolLogoFile" type="file" accept="image/jpeg,image/png,image/webp">
+      <div class="form-actions"><button class="btn light" id="uploadSchoolLogo" type="button">Upload / Change School Logo</button><button class="btn danger" id="removeSchoolLogo" type="button">Remove Logo</button></div>
+      <p class="help" id="schoolLogoStatus" role="status" aria-live="polite"></p>
+    </div><div class="field"><p class="help">Your logo is securely stored for this school only and appears on the Administrator, Teacher/Staff, Student and Parent dashboards.</p></div></div>
   </div>
   <div class="panel">
     <div class="panel-heading"><h3>Workspace Preferences</h3></div>
