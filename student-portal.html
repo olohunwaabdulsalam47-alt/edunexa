@@ -271,12 +271,7 @@ th{background:#f1f6f2;color:var(--green)}
   <span class="school-identity-state" id="studentSchoolState">SCHOOL</span>
 </div>
 
-  <div class="notice">
-    <strong>Development Preview:</strong>
-    The secure student verification and attendance database
-    are still being developed. Do not enter real student
-    information yet.
-  </div>
+  <div class="notice" id="studentLoginNotice" role="status" aria-live="polite">Sign in with the School ID, Student ID and private six-digit PIN issued by your school.</div>
 
   <div class="login-card">
 
@@ -285,14 +280,13 @@ th{background:#f1f6f2;color:var(--green)}
     <h2>Student Access</h2>
 
     <p class="subtitle">
-      Enter your school details and use your private
-      school-issued QR access pass.
+      Enter your School ID, Student ID and private Student PIN.
     </p>
 
     <form id="studentLoginForm">
 
       <div class="field">
-        <label for="schoolCode">School Code</label>
+        <label for="schoolCode">School ID</label>
         <input
           type="text"
           id="schoolCode"
@@ -307,27 +301,23 @@ th{background:#f1f6f2;color:var(--green)}
         <input
           type="text"
           id="studentId"
-          placeholder="Example: EDU-2026-000125"
+          placeholder="Example: EDU-STU-A1B2C3D4E5"
           autocomplete="off"
           required
         >
       </div>
 
-      <button class="primary-btn" type="submit">
-        CONTINUE →
-      </button>
+      <div class="field">
+        <label for="studentPin">Private Student PIN</label>
+        <input type="password" id="studentPin" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="Enter your 6-digit PIN" autocomplete="current-password" required>
+      </div>
 
+      <button class="primary-btn" id="studentLoginButton" type="submit">SECURE SIGN IN →</button>
     </form>
-
-    <button class="secondary-btn" id="qrButton" type="button">
-      ▦ SCAN PRIVATE QR ACCESS PASS
-    </button>
 
     <div class="security-note">
       <strong>Privacy protection</strong><br>
-      Student attendance is private. The QR access pass
-      must be issued by the student's school. School Code
-      and Student ID alone will not unlock student records.
+      Your PIN is issued by your school. Only your own active student record and approved attendance entries can be viewed. Never share your PIN with another student.
     </div>
 
     <p class="help">
@@ -363,8 +353,7 @@ th{background:#f1f6f2;color:var(--green)}
   </div>
 
   <div class="notice">
-    Student records will appear here only after secure
-    verification and connection to the EDUNEXA database.
+    You are signed in securely. This dashboard shows only your own school record and approved attendance.
   </div>
 
   <div class="stats-grid">
@@ -478,11 +467,9 @@ th{background:#f1f6f2;color:var(--green)}
     <h3>Download Attendance Report</h3>
     <p class="panel-description">
       Download your verified attendance report as a PDF.
-      Reports will become available after database integration.
+      Your school may provide an attendance report feature in a later update.
     </p>
-    <button class="report-btn" id="downloadReport" disabled>
-      DOWNLOAD PDF REPORT
-    </button>
+    <button class="report-btn" id="downloadReport" disabled title="Report export is not enabled yet">PDF REPORT — COMING SOON</button>
   </div>
 
   <div class="panel">
@@ -505,68 +492,52 @@ th{background:#f1f6f2;color:var(--green)}
   <p>© <span id="footerYear"></span> EDUNEXA. All Rights Reserved.</p>
 </footer>
 
-<script>
-const loginForm = document.getElementById("studentLoginForm");
-const qrButton = document.getElementById("qrButton");
-const logoutButton = document.getElementById("logoutButton");
-const downloadReport = document.getElementById("downloadReport");
-
-async function loadStudentSchoolIdentity(){
- const code=document.getElementById("schoolCode").value.trim().toUpperCase();
- if(!code)return;
- const targets=[
-  {name:"studentSchoolName",caption:"studentSchoolCaption",state:"studentSchoolState",logo:"studentSchoolLogo"},
-  {name:"studentDashboardSchoolName",caption:"studentDashboardSchoolCaption",state:"studentDashboardSchoolState",logo:"studentDashboardSchoolLogo"}
- ];
- targets.forEach(t=>{const n=document.getElementById(t.name);if(n)n.textContent="Checking school…";});
- try{
-  const response=await fetch("./api/edunexa-workflows",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"school.identity.public",schoolCode:code})});
-  const data=await response.json();
-  if(!response.ok||!data.ok)throw new Error(data.error||"School could not be found.");
-  targets.forEach(t=>{
-   const n=document.getElementById(t.name),c=document.getElementById(t.caption),st=document.getElementById(t.state),logo=document.getElementById(t.logo);
-   if(n)n.textContent=data.result.schoolName;
-   if(c)c.textContent="Verified school · "+data.result.schoolCode;
-   if(st)st.textContent="VERIFIED";
-   if(logo&&data.result.logoUrl){const img=document.createElement("img");img.src=data.result.logoUrl;img.alt="School logo";logo.replaceChildren(img);}
-  });
- }catch(error){
-  targets.forEach(t=>{const n=document.getElementById(t.name),c=document.getElementById(t.caption),st=document.getElementById(t.state);if(n)n.textContent="School not verified";if(c)c.textContent=error.message;if(st)st.textContent="CHECK CODE";});
- }
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js";
+import { getAuth, signInWithCustomToken, signOut } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
+const firebaseConfig={apiKey:"AIzaSyCBER_osAqxGsuIw4CWn_CIZBCC6XurXtg",authDomain:"edunexa-35d82.firebaseapp.com",projectId:"edunexa-35d82",storageBucket:"edunexa-35d82.firebasestorage.app",messagingSenderId:"213289462930",appId:"1:213289462930:web:767ecc3b3428bd8c958a4b",measurementId:"G-C0X6G5RZJW"};
+const app=initializeApp(firebaseConfig),auth=getAuth(app);
+const $=id=>document.getElementById(id);
+const loginForm=$("studentLoginForm"),loginButton=$("studentLoginButton"),loginNotice=$("studentLoginNotice");
+async function request(action,payload={},authenticated=false){
+ const headers={"Content-Type":"application/json"};
+ if(authenticated){const user=auth.currentUser;if(!user)throw new Error("Your student session has ended. Sign in again.");headers.Authorization="Bearer "+await user.getIdToken();}
+ const response=await fetch("./api/edunexa-workflows",{method:"POST",headers,body:JSON.stringify({action,...payload})});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||!data.ok)throw new Error(data.error||"The request could not be completed.");
+ return data.result;
 }
-document.getElementById("schoolCode").addEventListener("blur",loadStudentSchoolIdentity);
-
-
-loginForm.addEventListener("submit", function(event){
-  event.preventDefault();
-
-  alert(
-    "Student verification is not connected yet.\n\n" +
-    "This page is currently a frontend preview. " +
-    "No student information has been accessed or saved."
-  );
+async function loadStudentSchoolIdentity(){
+ const code=$("schoolCode").value.trim().toUpperCase();if(!code)return;
+ try{const result=await request("school.identity.public",{schoolCode:code});$("studentSchoolName").textContent=result.schoolName;$("studentSchoolCaption").textContent="Verified school · "+result.schoolCode;$("studentSchoolState").textContent="VERIFIED";if(result.logoUrl){const img=document.createElement("img");img.src=result.logoUrl;img.alt="School logo";$("studentSchoolLogo").replaceChildren(img);}}
+ catch(error){$("studentSchoolName").textContent="School not verified";$("studentSchoolCaption").textContent=error.message;$("studentSchoolState").textContent="CHECK ID";}
+}
+$("schoolCode").addEventListener("blur",loadStudentSchoolIdentity);
+function renderStudentDashboard(data){
+ const s=data.student,t=data.totals;
+ $("displayStudentName").textContent=s.name;$("profileName").textContent=s.name;$("profileId").textContent=s.studentId;$("profileSchool").textContent=s.schoolCode;$("profileClass").textContent=s.className||"Not recorded";
+ $("presentCount").textContent=t.present;$("absentCount").textContent=t.absent;$("lateCount").textContent=t.late;$("attendanceRate").textContent=data.attendanceRate+"%";
+ const sessions=[...new Set(data.attendance.map(x=>x.academicSession).filter(Boolean))];
+ $("sessionSelect").innerHTML='<option value="">All academic sessions</option>'+sessions.map(x=>'<option value="'+x.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))+'">'+x+'</option>').join("");
+ const rows=data.attendance;
+ $("attendanceHistory").innerHTML=rows.length?rows.map(x=>'<tr><td>'+x.date+'</td><td>'+x.academicSession+'</td><td><span class="status-pill">'+x.status.replace(/_/g," ")+'</span></td><td>'+(x.arrivalTime||"—")+'</td></tr>').join(""):'<tr><td colspan="4" class="empty">No approved attendance records are available yet.</td></tr>';
+}
+loginForm.addEventListener("submit",async event=>{
+ event.preventDefault();loginButton.disabled=true;loginButton.textContent="VERIFYING…";loginNotice.textContent="Checking your school details and private PIN…";
+ try{
+  const credentials={schoolCode:$("schoolCode").value.trim().toUpperCase(),studentId:$("studentId").value.trim().toUpperCase(),studentPin:$("studentPin").value.trim()};
+  const login=await request("student.portal.login",credentials);
+  await signInWithCustomToken(auth,login.customToken);
+  const data=await request("student.portal.get",{},true);
+  renderStudentDashboard(data);
+  $("loginSection").style.display="none";$("dashboardSection").style.display="block";
+  loginNotice.textContent="Student verification successful.";
+ }catch(error){await signOut(auth).catch(()=>{});loginNotice.textContent=error.message;loginNotice.classList.add("error");}
+ finally{loginButton.disabled=false;loginButton.textContent="SECURE SIGN IN →";}
 });
-
-qrButton.addEventListener("click", function(){
-  alert(
-    "The private QR scanner is not connected yet.\n\n" +
-    "We will connect secure QR verification in the next " +
-    "implementation stage."
-  );
-});
-
-logoutButton.addEventListener("click", function(){
-  document.getElementById("dashboardSection").style.display = "none";
-  document.getElementById("loginSection").style.display = "block";
-  loginForm.reset();
-});
-
-downloadReport.addEventListener("click", function(){
-  alert("PDF reports will be enabled after secure attendance database integration.");
-});
-
-document.getElementById("footerYear").textContent =
-  new Date().getFullYear();
+$("logoutButton").addEventListener("click",async()=>{await signOut(auth);$("dashboardSection").style.display="none";$("loginSection").style.display="block";loginForm.reset();loginNotice.textContent="You have signed out securely.";});
+$("downloadReport").addEventListener("click",()=>{});
+$("footerYear").textContent=new Date().getFullYear();
 </script>
 <script src="./app-install.js" defer></script>
   <script src="./edunexa-global.js" defer></script>
