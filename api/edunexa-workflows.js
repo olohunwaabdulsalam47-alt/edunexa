@@ -1066,7 +1066,7 @@ async function studentPortalLogin(body, app, req) {
   const schoolCode = requireText(body.schoolCode, "School ID", 160).toUpperCase();
   const studentId = requireText(body.studentId, "Student ID", 80).toUpperCase();
   const pin = requireText(body.studentPin, "Student PIN", 12);
-  if (!/^EDU-[A-Z0-9_-]{20,128}$/.test(schoolCode) || !/^EDU-STU-[A-F0-9]{10}$/.test(studentId) || !/^\\d{6}$/.test(pin)) {
+  if (!/^EDU-[A-Z0-9_-]{20,128}$/.test(schoolCode) || !/^EDU-STU-[A-F0-9]{10}$/.test(studentId) || !/^\d{6}$/.test(pin)) {
     fail(401, "The School ID, Student ID or PIN is incorrect.");
   }
   const match = /^EDU-([A-Z0-9_-]{20,128})$/.exec(schoolCode);
@@ -1076,7 +1076,7 @@ async function studentPortalLogin(body, app, req) {
   const snap = await db.collection("students").where("schoolId", "==", schoolId).where("studentId", "==", studentId).limit(2).get();
   if (snap.size !== 1) fail(401, "The School ID, Student ID or PIN is incorrect.");
   const doc = snap.docs[0], student = doc.data(), access = student.studentAccess || {};
-  if (student.status !== "active" || !access.pinHash || !access.pinSalt || access.pinVersion !== 1) fail(401, "The School ID, Student ID or PIN is incorrect.");
+  if (student.status !== "active" || !access.pinHash || !access.pinSalt || !Number.isInteger(access.pinVersion) || access.pinVersion < 1) fail(401, "The School ID, Student ID or PIN is incorrect.");
   const candidate = crypto.scryptSync(pin, access.pinSalt, 64);
   const stored = Buffer.from(access.pinHash, "hex");
   if (stored.length !== candidate.length || !crypto.timingSafeEqual(candidate, stored)) fail(401, "The School ID, Student ID or PIN is incorrect.");
