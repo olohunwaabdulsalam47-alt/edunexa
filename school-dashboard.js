@@ -288,6 +288,8 @@ onAuthStateChanged(auth,async user=>{
     const isStaff=token.claims.edunexaRole==="staff";
     currentRole=isTeacher?"teacher":isStaff?"staff":"administrator";
     const parentRequestNav=document.querySelector('[data-page="parentRequests"]');if(parentRequestNav)parentRequestNav.hidden=currentRole!=="administrator";
+    const portalManagementLink=document.getElementById("portalManagementLink");if(portalManagementLink)portalManagementLink.hidden=currentRole!=="administrator";
+    const administrationSectionLabel=document.getElementById("administrationSectionLabel");if(administrationSectionLabel)administrationSectionLabel.hidden=currentRole!=="administrator";
     if(isTeacher||isStaff){
        document.body.classList.add("teacher-staff-dashboard");
        $("studentIdsStatCard").hidden=true;
