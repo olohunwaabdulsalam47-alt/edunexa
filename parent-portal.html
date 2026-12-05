@@ -1,76 +1,18 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#073d2b">
-<meta name="description" content="EDUNEXA Parent Connect portal preview.">
-<title>EDUNEXA | Parent Connect</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-<style>
-:root{--green:#073d2b;--green2:#0c6245;--gold:#d6ad50;--bg:#f4f7f4;--white:#fff;--ink:#17251e;--muted:#718078;--line:#e5ebe6}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
-button,input{font:inherit}
-.topbar{background:var(--green);color:white;padding:13px 5%;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:11px}.brand-icon{width:43px;height:43px;object-fit:contain}.brand-name{font-family:Manrope,sans-serif;font-size:19px;font-weight:800;letter-spacing:1px}.brand-name small{display:block;font-size:9px;letter-spacing:2px;color:var(--gold)}.tagline{font-size:12px;color:#e4eee7}
-.header{background:white;padding:14px 5%;display:flex;justify-content:space-between;box-shadow:0 3px 15px #00000008}.header a{color:var(--green);text-decoration:none;font-size:12px;font-weight:800}
-.container{width:min(960px,92%);margin:30px auto 55px}.heading{text-align:center;margin:15px 0 22px}.heading span{font-size:11px;color:var(--green2);font-weight:800;letter-spacing:1.4px}.heading h1{font-family:Manrope,sans-serif;font-size:clamp(25px,5vw,36px);color:var(--green);margin:7px 0}.heading p{color:var(--muted);font-size:14px}
-.card,.panel{background:white;border:1px solid var(--line);border-radius:15px;padding:22px;box-shadow:0 10px 30px #073d2b08;margin:18px 0}.card{max-width:540px;margin:22px auto}.card h2,.panel h3{color:var(--green);margin-bottom:8px}.muted{color:var(--muted);font-size:13px}.field{margin:17px 0}.field label{display:block;font-size:12px;font-weight:800;margin-bottom:6px}.field input{width:100%;border:1px solid var(--line);border-radius:9px;padding:12px;background:#fff}.primary{width:100%;border:0;border-radius:9px;padding:13px;background:var(--green);color:white;font-weight:800}.notice{background:#fff8e9;border:1px solid #efdfb9;color:#77591e;padding:13px;border-radius:10px;font-size:12px;margin:15px 0}
-.school-identity{display:flex;align-items:center;gap:13px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin:18px 0;box-shadow:0 5px 18px #073d2b08}.school-identity-mark{width:48px;height:48px;flex:0 0 48px;border-radius:11px;background:#edf4ee;display:grid;place-items:center;overflow:hidden;color:var(--green);font-size:22px}.school-identity-mark img{width:100%;height:100%;object-fit:contain}.school-identity-copy{min-width:0;flex:1}.school-identity-copy strong{display:block;color:var(--green);font-size:14px;overflow-wrap:anywhere}.school-identity-copy small{display:block;color:var(--muted);font-size:11px;margin-top:3px}.school-identity-state{font-size:10px;font-weight:800;color:var(--green2);white-space:nowrap}
-.dashboard{display:none}.dashboard-top{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}.dashboard-top h2{color:var(--green)}.footer{text-align:center;color:var(--muted);font-size:11px;padding:25px}
-@media(max-width:480px){.school-identity{gap:9px;padding:11px}.school-identity-mark{width:42px;height:42px;flex-basis:42px}.school-identity-state{display:none}.card,.panel{padding:17px}}
-</style>
-</head>
-<body>
-<div class="topbar">
- <div class="brand"><img class="brand-icon" src="./edunexa-mark.svg" alt="EDUNEXA logo"><div class="brand-name">EDUNEXA<small>PARENT CONNECT</small></div></div>
- <div class="tagline">Your Child. Your School. Connected.</div>
-</div>
-<div class="header"><a href="index.html">← Back to Homepage</a><a href="school-login.html">School Login</a></div>
-<main class="container">
- <section id="loginSection">
-  <div class="heading"><span>PARENT ACCESS PORTAL</span><h1>Welcome to Parent Connect</h1><p>School identity is verified using your school's unique code.</p></div>
-  <div class="school-identity" aria-live="polite"><div class="school-identity-mark" id="parentSchoolLogo">🏫</div><div class="school-identity-copy"><strong id="parentSchoolName">Your School</strong><small id="parentSchoolCaption">Enter your School Code to identify your school.</small></div><span class="school-identity-state" id="parentSchoolState">SCHOOL</span></div>
-  <div class="card">
-   <h2>Parent / Guardian Access</h2>
-   <p class="muted">Enter your school code to identify the institution connected to your child's records.</p>
-   <form id="parentLookupForm">
-    <div class="field"><label for="schoolCode">School Code</label><input id="schoolCode" autocomplete="off" placeholder="Example: EDU-…" required></div>
-    <button class="primary" type="submit">VERIFY SCHOOL</button>
-   </form>
-   <div class="notice"><strong>Development preview:</strong> Parent account verification, linked-child permissions and the live parent dashboard are still being developed. This page does not sign in parents or access student records.</div>
-  </div>
- </section>
- <section id="dashboardSection" class="dashboard">
-  <div class="school-identity"><div class="school-identity-mark" id="parentDashboardSchoolLogo">🏫</div><div class="school-identity-copy"><strong id="parentDashboardSchoolName">Your School</strong><small id="parentDashboardSchoolCaption">Verified school identity</small></div><span class="school-identity-state" id="parentDashboardSchoolState">VERIFIED</span></div>
-  <div class="dashboard-top"><div><h2>Parent Dashboard</h2><p class="muted">Your linked children's school information will appear here after secure parent verification.</p></div></div>
-  <div class="panel"><h3>Parent access is not connected yet</h3><p class="muted">The school identity lookup is available. Parent sign-in, child linking, attendance history and notifications will be enabled after the secure parent-account workflow is implemented.</p></div>
- </section>
-</main>
-<footer class="footer">EDUNEXA · Smarter Attendance · Parent Connect</footer>
-<script>
-async function loadParentSchoolIdentity(){
- const code=document.getElementById("schoolCode").value.trim().toUpperCase();
- if(!code)return;
- const targets=[
-  {name:"parentSchoolName",caption:"parentSchoolCaption",state:"parentSchoolState",logo:"parentSchoolLogo"},
-  {name:"parentDashboardSchoolName",caption:"parentDashboardSchoolCaption",state:"parentDashboardSchoolState",logo:"parentDashboardSchoolLogo"}
- ];
- targets.forEach(t=>{const n=document.getElementById(t.name);if(n)n.textContent="Checking school…";});
- try{
-  const response=await fetch("./api/edunexa-workflows",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"school.identity.public",schoolCode:code})});
-  const data=await response.json();
-  if(!response.ok||!data.ok)throw new Error(data.error||"School could not be found.");
-  targets.forEach(t=>{const n=document.getElementById(t.name),c=document.getElementById(t.caption),st=document.getElementById(t.state),logo=document.getElementById(t.logo);if(n)n.textContent=data.result.schoolName;if(c)c.textContent="Verified school · "+data.result.schoolCode;if(st)st.textContent="VERIFIED";if(logo&&data.result.logoUrl){const img=document.createElement("img");img.src=data.result.logoUrl;img.alt="School logo";logo.replaceChildren(img);}});
-  document.getElementById("dashboardSection").style.display="block";
- }catch(error){document.getElementById("parentSchoolName").textContent="School not verified";document.getElementById("parentSchoolCaption").textContent=error.message;document.getElementById("parentSchoolState").textContent="CHECK CODE";}
-}
-document.getElementById("schoolCode").addEventListener("blur",loadParentSchoolIdentity);
-document.getElementById("parentLookupForm").addEventListener("submit",e=>{e.preventDefault();loadParentSchoolIdentity();});
-</script>
-<script src="./app-install.js" defer></script>
-<script src="./edunexa-global.js" defer></script>
-</body>
-</html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EDUNEXA Parent Connect</title><style>
+body{margin:0;background:#f4f7f4;color:#17251e;font:14px Arial;line-height:1.55}.top{background:#073d2b;color:white;padding:18px 5%;font-weight:bold}.wrap{width:min(950px,92%);margin:25px auto}.identity,.card,.child{background:#fff;border:1px solid #e1e9e2;border-radius:12px;padding:18px;margin:15px 0}.identity{display:flex;align-items:center;gap:12px}.mark{width:48px;height:48px;display:grid;place-items:center;background:#edf4ee;border-radius:9px;overflow:hidden}.mark img{width:100%;height:100%;object-fit:contain}.identity strong{display:block;color:#073d2b}.muted{color:#68776e;font-size:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.field{margin:12px 0}.field label{display:block;font-weight:bold;font-size:12px;margin-bottom:5px}.field input{width:100%;padding:11px;border:1px solid #dce5de;border-radius:8px;box-sizing:border-box}.btn{border:0;background:#073d2b;color:white;padding:12px 16px;border-radius:8px;font-weight:bold;cursor:pointer}.alt{background:white;color:#073d2b;border:1px solid #073d2b}.status{white-space:pre-wrap;color:#0c6245;font-size:12px;margin-top:10px}.dashboard{display:none}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:480px}td,th{padding:9px;border-bottom:1px solid #e1e9e2;text-align:left;font-size:12px}th{background:#f2f7f3;color:#073d2b}.notice{background:#fff7e5;padding:10px;border-radius:8px;font-size:12px}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{.top,#login,.actions{display:none!important}.wrap{width:100%;margin:0}}
+</style></head><body><header class="top">EDUNEXA · PARENT CONNECT</header><main class="wrap">
+<section id="login"><div class="identity"><div class="mark" id="schoolLogo">🏫</div><div><strong id="schoolName">Your School</strong><span class="muted" id="schoolCaption">Verify your school using its code.</span></div></div>
+<div class="grid"><div class="card"><h2>Parent Sign In</h2><form id="loginForm"><div class="field"><label>Email</label><input id="loginEmail" type="email" required></div><div class="field"><label>Password</label><input id="loginPassword" type="password" required></div><button class="btn">SIGN IN</button></form><p class="status" id="loginStatus"></p></div>
+<div class="card"><h2>Parent Registration</h2><p class="muted">Obtain a one-time invitation code from your school administrator.</p><form id="registerForm"><div class="field"><label>School Code</label><input id="regSchoolCode" placeholder="EDU-..." required></div><div class="field"><label>Invitation Code</label><input id="inviteCode" required></div><div class="field"><label>Full Name</label><input id="parentName" required></div><div class="field"><label>Email (must match invitation)</label><input id="regEmail" type="email" required></div><div class="field"><label>Phone</label><input id="parentPhone"></div><div class="field"><label>Password (8+ characters)</label><input id="regPassword" type="password" minlength="8" required></div><button class="btn">CREATE ACCOUNT</button></form><p class="status" id="registerStatus"></p></div></div><p class="notice">The invitation code is single-use, expires after seven days and links one child. Keep it private.</p></section>
+<section id="dashboard" class="dashboard"><div class="identity"><div class="mark" id="dashLogo">🏫</div><div><strong id="dashSchool"></strong><span class="muted" id="dashCode"></span></div></div><div class="actions"><button class="btn alt" onclick="window.print()">DOWNLOAD / PRINT REPORT</button> <button class="btn" id="logout">LOG OUT</button></div><h1>Parent Dashboard</h1><p id="welcome" class="muted"></p><div id="children"></div></section></main>
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js";import{getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signInWithCustomToken,signOut}from"https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
+const cfg={apiKey:"AIzaSyAq6xBikV1CDQwDoTCOmLMTGmL5Q10izFw",authDomain:"edunexa-35d82.firebaseapp.com",projectId:"edunexa-35d82",storageBucket:"edunexa-35d82.firebasestorage.app",messagingSenderId:"213289462930",appId:"1:213289462930:web:767ecc3b3428bd8c958a4b"},auth=getAuth(initializeApp(cfg)),$=id=>document.getElementById(id);
+async function api(action,payload={},secured=true){const h={"Content-Type":"application/json"};if(secured){if(!auth.currentUser)throw Error("Sign in again.");h.Authorization="Bearer "+await auth.currentUser.getIdToken(true);}const r=await fetch("./api/portal-services",{method:"POST",headers:h,body:JSON.stringify({action,...payload})}),d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"Request failed.");return d.result;}
+function identity(s,logo,name,caption){$(name).textContent=s.schoolName||"Your School";$(caption).textContent=s.schoolCode||"";if(s.logoUrl){const img=document.createElement("img");img.src=s.logoUrl;img.alt="School logo";$(logo).replaceChildren(img);}}
+async function dashboard(){const d=await api("parent.dashboard.get");identity(d.school,"dashLogo","dashSchool","dashCode");$("welcome").textContent="Welcome, "+d.parent.name+" · "+d.parent.email;const host=$("children");host.replaceChildren();for(const c of d.children){const el=document.createElement("article");el.className="child";const h=document.createElement("h2");h.textContent=c.student.name+" · "+c.student.className;el.append(h);const id=document.createElement("p");id.className="muted";id.textContent="Student ID: "+c.student.studentId;el.append(id);const th=document.createElement("h3");th.textContent="Attendance History";el.append(th);const wrap=document.createElement("div");wrap.className="tablewrap";const table=document.createElement("table");table.innerHTML="<thead><tr><th>Date</th><th>Session</th><th>Status</th><th>Arrival</th><th>Departure</th></tr></thead>";const tb=document.createElement("tbody");for(const a of c.attendance){const tr=document.createElement("tr");[a.date,a.academicSession,a.status,a.arrivalTime||"—",a.departureTime||"—"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td)});tb.append(tr)}table.append(tb);wrap.append(table);el.append(wrap);const rh=document.createElement("h3");rh.textContent="Academic Results";el.append(rh);if(!c.results.length){const p=document.createElement("p");p.className="muted";p.textContent="No published results yet.";el.append(p)}for(const r of c.results){const p=document.createElement("p");p.textContent=r.academicSession+" · "+r.term+" · "+r.subjects.map(s=>s.subject+": "+s.total+" ("+s.grade+")").join(" | ");el.append(p)}const nh=document.createElement("h3");nh.textContent="Notifications";el.append(nh);for(const n of c.notifications){const p=document.createElement("p");p.className="notice";p.textContent=n.title+": "+n.message;el.append(p)}host.append(el)}}
+$("loginForm").addEventListener("submit",async e=>{e.preventDefault();$("loginStatus").textContent="Signing in…";try{await signInWithEmailAndPassword(auth,$("loginEmail").value.trim(),$("loginPassword").value);await dashboard();$("login").hidden=true;$("dashboard").style.display="block"}catch(x){$("loginStatus").textContent=x.message}});
+$("registerForm").addEventListener("submit",async e=>{e.preventDefault();const s=$("registerStatus");let created=false;try{await createUserWithEmailAndPassword(auth,$("regEmail").value.trim(),$("regPassword").value);created=true;const r=await api("parent.register",{schoolCode:$("regSchoolCode").value.trim().toUpperCase(),invitationCode:$("inviteCode").value.trim().toUpperCase(),parentName:$("parentName").value.trim(),phone:$("parentPhone").value.trim()});await signInWithCustomToken(auth,r.customToken);await dashboard();$("login").hidden=true;$("dashboard").style.display="block"}catch(x){s.textContent=(created?"Account exists; retry registration or contact the school. ":"")+x.message}});
+$("logout").addEventListener("click",async()=>{await signOut(auth);$("dashboard").style.display="none";$("login").hidden=false});
+$("regSchoolCode").addEventListener("blur",async()=>{try{const s=await api("school.identity.public",{schoolCode:$("regSchoolCode").value.trim().toUpperCase()},false);identity(s,"schoolLogo","schoolName","schoolCaption")}catch{}});
+</script></body></html>
