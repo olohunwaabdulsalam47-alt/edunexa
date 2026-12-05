@@ -30,6 +30,8 @@ async function adminActor(req,firebase) {
 }
 async function portalActor(req,firebase) {
   const decoded=await bearer(req,firebase),db=firebase.firestore();
+  const account=await firebase.auth().getUser(decoded.uid);
+  if(account.disabled)fail(403,"This portal account is disabled.");
   if(decoded.edunexaRole==="student"){
     const id=clean(decoded.studentRecordId,128),schoolId=clean(decoded.schoolId,128);
     const ref=db.doc("students/"+id),snap=await ref.get(),s=snap.exists?snap.data():null;
