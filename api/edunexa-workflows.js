@@ -769,21 +769,22 @@ async function issueSchoolLogoUpload(actor, schoolId, body) {
   if (!Number.isFinite(size) || size < 1 || size > 2*1024*1024) fail(400,"School logos must be 2MB or smaller.");
   const {cloudName,apiKey,apiSecret}=configureCloudinary();
   const publicId="edunexa/schools/"+schoolId+"/branding/logo/"+crypto.randomUUID();
-  const timestamp=Math.floor(Date.now()/1000),signedParams={public_id:publicId,timestamp,type:"authenticated"};
-  return {cloudName,apiKey,timestamp,signature:cloudinary.utils.api_sign_request(signedParams,apiSecret),publicId,resourceType:"image",deliveryType:"authenticated",maxBytes:2*1024*1024};
+  const timestamp=Math.floor(Date.now()/1000),signedParams={public_id:publicId,timestamp};
+  return {cloudName,apiKey,timestamp,signature:cloudinary.utils.api_sign_request(signedParams,apiSecret),publicId,resourceType:"image",deliveryType:"upload",maxBytes:2*1024*1024};
 }
 async function saveSchoolLogo(actor, schoolId, body) {
   if (actor.role !== "administrator") fail(403,"Only the school administrator can save the school logo.");
   const publicId=requireText(body.publicId,"Uploaded logo ID",500);
   const expected="edunexa/schools/"+schoolId+"/branding/logo/";
-  if (!publicId.startsWith(expected) || cleanString(body.resourceType,20)!=="image" || cleanString(body.deliveryType,20)!=="authenticated") fail(403,"The uploaded logo does not belong to this school.");
-  await actor.db.doc("schools/"+schoolId).update({schoolLogoPath:publicId,schoolLogoUpdatedAt:admin.firestore.FieldValue.serverTimestamp(),schoolLogoUpdatedBy:actor.uid});
+  if (!publicId.startsWith(expected) || cleanString(body.resourceType,20)!=="image" || cleanString(body.deliveryType,20)!=="upload") fail(403,"The uploaded logo does not belong to this school.");
+  const logoUrl=cloudinary.url(publicId,{secure:true});
+  await actor.db.doc("schools/"+schoolId).update({schoolLogoPath:publicId,schoolLogoUrl:logoUrl,schoolLogoUpdatedAt:admin.firestore.FieldValue.serverTimestamp(),schoolLogoUpdatedBy:actor.uid});
   await audit(actor,schoolId,"school.logo_updated",schoolId);
-  return {saved:true,logoUrl:profilePhotoUrl(publicId)};
+  return {saved:true,logoUrl};
 }
 async function removeSchoolLogo(actor, schoolId) {
   if (actor.role !== "administrator") fail(403,"Only the school administrator can remove the school logo.");
-  await actor.db.doc("schools/"+schoolId).update({schoolLogoPath:admin.firestore.FieldValue.delete(),schoolLogoRemovedAt:admin.firestore.FieldValue.serverTimestamp(),schoolLogoRemovedBy:actor.uid});
+  await actor.db.doc("schools/"+schoolId).update({schoolLogoPath:admin.firestore.FieldValue.delete(),schoolLogoUrl:admin.firestore.FieldValue.delete(),logoUrl:admin.firestore.FieldValue.delete(),"branding.logoUrl":admin.firestore.FieldValue.delete(),schoolLogoRemovedAt:admin.firestore.FieldValue.serverTimestamp(),schoolLogoRemovedBy:actor.uid});
   await audit(actor,schoolId,"school.logo_removed",schoolId);
   return {removed:true};
 }
@@ -1155,6 +1156,8 @@ async function changeStudentPortalPin(actor, schoolId, body) {
   if (!snap.exists || snap.data().schoolId !== schoolId || snap.data().status !== "active") fail(403, "This student account is not active.");
   const student = snap.data(), access = student.studentAccess || {};
   if (access.mustChangePin !== true) fail(409, "A PIN change is not currently required.");
+  const candidate = crypto.scryptSync(newPin, access.pinSalt, 64), currentHash = Buffer.from(access.pinHash || "", "hex");
+  if (currentHash.length === candidate.length && crypto.timingSafeEqual(candidate, currentHash)) fail(400, "Choose a PIN different from the temporary PIN.");
   const pinSalt = crypto.randomBytes(16).toString("hex");
   const pinHash = crypto.scryptSync(newPin, pinSalt, 64).toString("hex");
   const pinVersion = Math.max(0, Number(access.pinVersion) || 0) + 1;
