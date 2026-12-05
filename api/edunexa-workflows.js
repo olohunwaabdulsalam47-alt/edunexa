@@ -489,13 +489,13 @@ async function createStudent(actor, schoolId, body, options = {}) {
   }, "Initial registration");
   await audit(actor, schoolId, "student.created", ref.id);
   let parentAccount = null;
-  if (actor.role === "administrator" && guardian.email && guardian.name) {
+  if (["administrator","teacher"].includes(actor.role) && guardian.email && guardian.name) {
     try {
       parentAccount = await provisionParentAccount(actor, schoolId, ref.id, guardian);
     } catch (error) {
-      parentAccount = { status:"error", message:"The student was saved, but the parent account could not be created. Contact support before trying to register the student again." };
+      parentAccount = { status:"error", message:"The student was saved, but the parent account could not be created. Contact the Administrator before trying to register the student again." };
     }
-  } else if (actor.role === "administrator") {
+  } else if (["administrator","teacher"].includes(actor.role)) {
     parentAccount = { status:"not_created", message:"Enter both the parent's full name and email to create Parent Connect access." };
   }
   return { id:ref.id, studentId, parentAccount };
