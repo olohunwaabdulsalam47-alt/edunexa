@@ -515,7 +515,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 <div id="studentManager" class="modal-backdrop" hidden>
   <div class="panel" style="width:min(900px,96vw);max-height:90vh;overflow:auto">
     <div class="panel-heading"><h2 id="managerTitle">Student Profile</h2><button class="btn light small" id="closeStudentManager" type="button">Close</button></div>
-    <div class="panel" style="margin:14px 0;background:#f4f8f5;border:1px solid #dce8df"><h3 style="margin-bottom:8px">Student Connect Access</h3><p class="help" style="text-align:left">Issue or reset a secure student password. The temporary password is shown once; share it privately with the student or guardian.</p><button class="btn gold" id="issueStudentPin" type="button">Issue / Reset Student Password</button><p class="help" id="studentPinResult" role="status" aria-live="polite"></p></div>
+    <div class="panel" style="margin:14px 0;background:#f4f8f5;border:1px solid #dce8df"><h3 style="margin-bottom:8px">Student Connect Access</h3><p class="help" style="text-align:left">Issue or reset the student's six-digit Student Connect PIN. The temporary PIN is shown once; share it privately with the student or guardian.</p><button class="btn gold" id="issueStudentPin" type="button">Issue / Reset Student PIN</button><p class="help" id="studentPinResult" role="status" aria-live="polite"></p></div>
     <form id="editStudentForm">
       <input type="hidden" id="editStudentRecordId">
       <div class="form-grid">
@@ -713,7 +713,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 </main>
 </div>
 
-<script type="module" src="./school-dashboard.js?v=20261204-attendance1"></script>
+<script type="module" src="./school-dashboard.js?v=20261205-student-pin1"></script>
 <script src="./app-install.js" defer></script>
   <script src="./edunexa-global.js" defer></script>
 </body>
