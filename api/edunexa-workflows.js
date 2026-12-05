@@ -1177,13 +1177,24 @@ async function enforceStudentLoginRateLimit(db, body) {
     tx.set(ref, { startedAt: count ? startedAt : now, count: count + 1, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
   });
 }
+async function releaseStudentLoginAttempt(db, studentId) {
+  const key = crypto.createHash("sha256").update(studentId).digest("hex");
+  const ref = db.doc("studentPortalRateLimits/" + key);
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const prior = snap.data(), count = Math.max(0, Number(prior.count) || 0);
+    if (count <= 1) tx.delete(ref);
+    else tx.update(ref, { count: count - 1, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+  });
+}
 async function studentPortalLogin(body, app, req) {
-  await enforceStudentLoginRateLimit(app.firestore(), body);
   const studentId = requireText(body.studentId, "Student ID", 80).toUpperCase();
   const pin = requireText(body.pin, "PIN", 6);
   if (!/^EDU-STU-[A-F0-9]{10}$/.test(studentId) || !/^\d{6}$/.test(pin)) {
     fail(401, "The Student ID or PIN is incorrect.");
   }
+  await enforceStudentLoginRateLimit(app.firestore(), { studentId });
   const db = app.firestore();
   const matches = await db.collection("students").where("studentId", "==", studentId).limit(2).get();
   if (matches.size !== 1) fail(401, "The Student ID or password is incorrect.");
@@ -1215,6 +1226,7 @@ async function studentPortalLogin(body, app, req) {
     action: "student.portal_login", targetId: doc.id, outcome: "success",
     source: "edunexa-workflows-api", createdAt: admin.firestore.FieldValue.serverTimestamp()
   });
+  await releaseStudentLoginAttempt(db, studentId);
   return { customToken };
 }
 async function issueStudentPortalPin(actor, schoolId, body) {
