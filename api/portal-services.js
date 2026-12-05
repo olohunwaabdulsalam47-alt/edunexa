@@ -44,6 +44,16 @@ async function portalActor(req,firebase) {
   }
   fail(403,"This portal account does not have permission.");
 }
+async function schoolIdFromCode(db,schoolCode){
+  const code=clean(schoolCode,160).toUpperCase();
+  const match=/^EDU-([A-Za-z0-9_-]{20,128})$/.exec(code);
+  if(!match)fail(400,"Enter a valid school code.");
+  const direct=await db.doc("schools/"+match[1]).get();
+  if(direct.exists&&direct.data().schoolCode===code&&direct.data().status==="approved")return direct.id;
+  const matches=await db.collection("schools").where("schoolCode","==",code).limit(2).get();
+  if(matches.size!==1||matches.docs[0].data().status!=="approved")fail(404,"School is not available. Check the school code or contact your school administrator.");
+  return matches.docs[0].id;
+}
 async function schoolIdentity(db,schoolId){
   const snap=await db.doc("schools/"+schoolId).get(),s=snap.exists?snap.data():{};
   if(s.status!=="approved") fail(403,"School is not available.");
@@ -83,7 +93,7 @@ async function registerParent(req,body,firebase){
   if(!decoded.email||!name||!code||!schoolCode) fail(400,"Parent name, school code and invitation code are required.");
   const match=/^EDU-([A-Za-z0-9_-]{20,128})$/.exec(schoolCode);
   if(!match) fail(400,"Enter a valid school code.");
-  const schoolId=match[1],school=await schoolIdentity(db,schoolId);
+  const schoolId=await schoolIdFromCode(db,schoolCode),school=await schoolIdentity(db,schoolId);
   const inviteRef=db.doc("parentInvitations/"+hash(code));
   const inviteSnap=await inviteRef.get(),invite=inviteSnap.exists?inviteSnap.data():null;
   if(!invite||invite.schoolId!==schoolId||invite.status!=="pending"||
@@ -207,9 +217,8 @@ export default async function handler(req,res){
     let result;
     if(action==="parent.register"){result=await registerParent(req,body,firebase);return res.status(200).json({ok:true,action,result});}
     if(action==="school.identity.public"){
-      const code=clean(body.schoolCode,160).toUpperCase(),m=/^EDU-([A-Za-z0-9_-]{20,128})$/.exec(code);
-      if(!m)fail(400,"Enter a valid school code.");
-      result=await schoolIdentity(firebase.firestore(),m[1]);
+      const db=firebase.firestore(),schoolId=await schoolIdFromCode(db,body.schoolCode);
+      result=await schoolIdentity(db,schoolId);
       return res.status(200).json({ok:true,action,result});
     }
     if(["student.portal.get","parent.dashboard.get","parent.child.link"].includes(action)){
