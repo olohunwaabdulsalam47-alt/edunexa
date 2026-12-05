@@ -444,6 +444,12 @@ th{background:#f1f6f2;color:var(--green)}
     </div>
   </div>
 
+  <div class="panel" id="academicResultsPanel">
+    <h3>My Academic Results</h3>
+    <p class="panel-description">Only results officially published by your school are shown here.</p>
+    <div id="academicResultsList"><p class="empty">No published academic results yet.</p></div>
+  </div>
+
   <div class="panel">
     <h3>My Notifications</h3>
     <p class="panel-description">
@@ -458,12 +464,9 @@ th{background:#f1f6f2;color:var(--green)}
   </div>
 
   <div class="panel">
-    <h3>Download Attendance Report</h3>
-    <p class="panel-description">
-      Download your verified attendance report as a PDF.
-      Your school may provide an attendance report feature in a later update.
-    </p>
-    <button class="report-btn" id="downloadReport" disabled title="Report export is not enabled yet">PDF REPORT — COMING SOON</button>
+    <h3>Download My Report</h3>
+    <p class="panel-description">Open the print window and choose “Save as PDF” to keep a copy of your attendance history and published results.</p>
+    <button class="report-btn" id="downloadReport" type="button">DOWNLOAD REPORT / SAVE AS PDF</button>
   </div>
 
   <div class="panel">
@@ -525,6 +528,17 @@ loginForm.addEventListener("submit",async event=>{
    loginStage="Loading student attendance profile";
    const data=await request("student.portal.get",{},true);
    renderStudentDashboard(data);
+   try {
+    const portalResponse=await fetch("./api/portal-services",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+await auth.currentUser.getIdToken()},body:JSON.stringify({action:"student.portal.get"})});
+    const portalData=await portalResponse.json();
+    if(!portalResponse.ok||!portalData.ok)throw new Error(portalData.error||"Portal information is unavailable.");
+    const resultsHost=$("academicResultsList");resultsHost.replaceChildren();
+    if(!portalData.result.results.length){const p=document.createElement("p");p.className="panel-description";p.textContent="No published academic results yet.";resultsHost.append(p);}
+    for(const result of portalData.result.results){const block=document.createElement("div");block.style.margin="14px 0";const heading=document.createElement("strong");heading.textContent=result.academicSession+" · "+result.term;block.append(heading);const table=document.createElement("table");table.innerHTML="<thead><tr><th>Subject</th><th>CA</th><th>Exam</th><th>Total</th><th>Grade</th></tr></thead>";const tbody=document.createElement("tbody");for(const subject of result.subjects){const tr=document.createElement("tr");[subject.subject,subject.ca,subject.exam,subject.total,subject.grade].forEach(value=>{const td=document.createElement("td");td.textContent=String(value);tr.append(td);});tbody.append(tr);}table.append(tbody);const wrap=document.createElement("div");wrap.className="table-wrap";wrap.append(table);block.append(wrap);resultsHost.append(block);}
+    const notices=$("studentNotifications");notices.replaceChildren();
+    if(!portalData.result.notifications.length){const p=document.createElement("div");p.className="notification";p.textContent="No notifications available yet.";notices.append(p);}
+    for(const notice of portalData.result.notifications){const p=document.createElement("div");p.className="notification";const strong=document.createElement("strong");strong.textContent=notice.title+" · ";p.append(strong,document.createTextNode(notice.message));notices.append(p);}
+   } catch(portalError) { $("academicResultsList").textContent="Academic results and notifications could not be loaded: "+portalError.message; }
    $("loginSection").style.display="none";$("dashboardSection").style.display="block";
    const forcePin=data.mustChangePin===true;
    $("pinChangeRequired").hidden=!forcePin;
@@ -543,7 +557,7 @@ $("changeStudentPinForm").addEventListener("submit",async event=>{
  finally{button.disabled=false;}
 });
 $("logoutButton").addEventListener("click",async()=>{await signOut(auth);$("dashboardSection").style.display="none";$("loginSection").style.display="block";loginForm.reset();loginNotice.textContent="You have signed out securely.";});
-$("downloadReport").addEventListener("click",()=>{});
+$("downloadReport").addEventListener("click",()=>window.print());
 $("footerYear").textContent=new Date().getFullYear();
 </script>
 <script src="./app-install.js" defer></script>
