@@ -171,7 +171,7 @@ async function inspectParentAccount(actor,body,firebase){
 async function convertUnassignedParentAccount(actor,body,firebase){
   const email=clean(body.parentEmail,160).toLowerCase();
   const identifier=clean(body.studentRecordId,128);
-  if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!identifier)
+  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!identifier)
     fail(400,"Parent email and student ID are required.");
   const student=await resolveStudentRecord(actor.db,actor.schoolId,identifier);
   const data=student.snap.data();
@@ -338,7 +338,8 @@ export default async function handler(req,res){
       return res.status(200).json({ok:true,action,result});
     }
     const actor=await adminActor(req,firebase);
-    if(action==="academic.result.publish")result=await publishResult(actor,body);
+    if(action==="admin.portal.verify")result={role:"administrator",school:await schoolIdentity(actor.db,actor.schoolId)};
+    else if(action==="academic.result.publish")result=await publishResult(actor,body);
     else if(action==="portal.notification.create")result=await createPortalNotification(actor,body);
     else if(action==="parent.account.inspect")result=await inspectParentAccount(actor,body,firebase);
     else if(action==="parent.account.link")result=await linkVerifiedParentAccount(actor,body,firebase);
