@@ -335,6 +335,7 @@ footer {text-align:center;padding:22px;color:var(--muted);font-size:11px}
   <button class="nav-link" data-page="register"><span class="nav-icon">➕</span> Register Student</button>
   <button class="nav-link" data-page="bulk"><span class="nav-icon">📥</span> Bulk Registration</button>
   <button class="nav-link" data-page="attendance"><span class="nav-icon">📋</span> Attendance</button>
+  <button class="nav-link" data-page="parentRequests"><span class="nav-icon">👨‍👩‍👧</span> Parent Link Requests</button>
   <button class="nav-link" data-page="classes"><span class="nav-icon">🏫</span> Classes</button>
   <button class="nav-link" data-page="staff"><span class="nav-icon">👥</span> Teachers & Other Staff</button>
 
@@ -438,6 +439,16 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
         <tbody id="recentStudents"><tr><td colspan="4" class="empty">Student records will appear here after secure loading.</td></tr></tbody>
       </table>
     </div>
+  </div>
+</section>
+
+<!-- PARENT CHILD-LINK REQUESTS -->
+<section class="pages" id="parentRequests">
+  <div class="page-intro"><h1>Parent Link Requests</h1><p>Review requests from existing Parent Connect accounts before linking another student.</p></div>
+  <div class="panel">
+    <div class="panel-heading"><h3>Awaiting Approval</h3><button class="btn light small" id="refreshParentLinkRequests" type="button">Refresh</button></div>
+    <p class="help" id="parentLinkRequestsStatus" role="status" aria-live="polite">Loading requests…</p>
+    <div id="parentLinkRequestsList"><p class="empty">Loading…</p></div>
   </div>
 </section>
 
