@@ -224,13 +224,12 @@ export default async function handler(req,res){
     if(["student.portal.get","parent.dashboard.get"].includes(action)){
       const actor=await portalActor(req,firebase);
       if(action==="student.portal.get"&&actor.role!=="student")fail(403,"Student access is required.");
-      if(["parent.dashboard.get","parent.child.link"].includes(action)&&actor.role!=="parent")fail(403,"Parent access is required.");
-      result=action==="student.portal.get"?await studentPortalData(actor):action==="parent.child.link"?await linkAdditionalChild(actor,body):await parentDashboard(actor);
+      if(action==="parent.dashboard.get"&&actor.role!=="parent")fail(403,"Parent access is required.");
+      result=action==="student.portal.get"?await studentPortalData(actor):await parentDashboard(actor);
       return res.status(200).json({ok:true,action,result});
     }
     const actor=await adminActor(req,firebase);
-    if(action==="parent.invite.create")result=await issueParentInvite(actor,body);
-    else if(action==="academic.result.publish")result=await publishResult(actor,body);
+    if(action==="academic.result.publish")result=await publishResult(actor,body);
     else if(action==="portal.notification.create")result=await createPortalNotification(actor,body);
     else fail(404,"Unknown portal service action.");
     return res.status(200).json({ok:true,action,result});
