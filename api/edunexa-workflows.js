@@ -797,7 +797,7 @@ async function getSchoolIdentity(actor, schoolId) {
   return {
     schoolName: cleanString(school.schoolName, 160) || "Your School",
     schoolCode: cleanString(school.schoolCode, 40),
-    logoUrl: cleanString(school.schoolLogoPath ? profilePhotoUrl(school.schoolLogoPath) : (school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl), 2048)
+    logoUrl: cleanString(school.schoolLogoUrl || (school.schoolLogoPath ? profilePhotoUrl(school.schoolLogoPath) : (school.logoUrl || school.branding?.logoUrl)), 2048)
   };
 }
 
@@ -1189,7 +1189,7 @@ async function getStudentPortalData(actor, schoolId) {
   const school = schoolSnap.exists ? schoolSnap.data() || {} : {};
   return {
     student: { studentId: student.studentId || "", name: student.name || "", className: student.className || "", academicSession: student.academicSession || "", schoolCode: student.schoolCode || school.schoolCode || "", photoUrl: "" },
-    school: { schoolName: cleanString(school.schoolName,160) || "Your School", schoolCode: cleanString(school.schoolCode,160), logoUrl: cleanString(school.schoolLogoPath ? profilePhotoUrl(school.schoolLogoPath) : (school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl),2048) },
+    school: { schoolName: cleanString(school.schoolName,160) || "Your School", schoolCode: cleanString(school.schoolCode,160), logoUrl: cleanString(school.schoolLogoUrl || (school.schoolLogoPath ? profilePhotoUrl(school.schoolLogoPath) : (school.logoUrl || school.branding?.logoUrl)),2048) },
     mustChangePin: student.studentAccess?.mustChangePin === true,
     attendance: attendance.slice(0, 500), totals,
     attendanceRate: counted ? Math.round(((totals.present + totals.late) / counted) * 100) : 0
@@ -1224,7 +1224,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, action, result: {
         schoolName: cleanString(school.schoolName, 160) || "Your School",
         schoolCode: cleanString(school.schoolCode, 160),
-        logoUrl: cleanString(school.schoolLogoPath ? profilePhotoUrl(school.schoolLogoPath) : (school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl), 2048)
+        logoUrl: cleanString(school.schoolLogoUrl || (school.schoolLogoPath ? profilePhotoUrl(school.schoolLogoPath) : (school.logoUrl || school.branding?.logoUrl)), 2048)
       }});
     }
     const actor = await authenticate(req, app);
