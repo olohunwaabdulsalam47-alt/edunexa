@@ -66,7 +66,7 @@ async function authenticate(req, app) {
     const studentSnap = await db.doc("students/" + studentRecordId).get();
     const student = studentSnap.exists ? studentSnap.data() : null;
     if (!student || student.schoolId !== schoolId || student.status !== "active" ||
-        student.studentId !== decoded.studentId || !student.studentAccess || student.studentAccess.passwordVersion !== decoded.studentAccessVersion) fail(403, "This student session is no longer valid. Sign in again.");
+        student.studentId !== decoded.studentId || !student.studentAccess || student.studentAccess.pinVersion !== decoded.studentPinVersion) fail(403, "This student session is no longer valid. Sign in again.");
     const schoolSnap = await db.doc("schools/" + schoolId).get();
     if (!schoolSnap.exists || schoolSnap.data().status !== "approved") fail(403, "This school is not currently available.");
     return { uid: decoded.uid, email: "", role: "student", platformAdmin: false,
@@ -1064,24 +1064,24 @@ async function enforceStudentLoginRateLimit(db, body) {
 async function studentPortalLogin(body, app, req) {
   await enforceStudentLoginRateLimit(app.firestore(), body);
   const studentId = requireText(body.studentId, "Student ID", 80).toUpperCase();
-  const password = requireText(body.password, "Password", 128);
-  if (!/^EDU-STU-[A-F0-9]{10}$/.test(studentId) || password.length < 10 || password.length > 128) {
-    fail(401, "The Student ID or password is incorrect.");
+  const pin = requireText(body.pin, "PIN", 6);
+  if (!/^EDU-STU-[A-F0-9]{10}$/.test(studentId) || !/^\d{6}$/.test(pin)) {
+    fail(401, "The Student ID or PIN is incorrect.");
   }
   const db = app.firestore();
   const matches = await db.collection("students").where("studentId", "==", studentId).limit(2).get();
   if (matches.size !== 1) fail(401, "The Student ID or password is incorrect.");
   const doc = matches.docs[0], student = doc.data(), access = student.studentAccess || {};
-  if (student.status !== "active" || !student.schoolId || !access.passwordHash || !access.passwordSalt ||
-      !Number.isInteger(access.passwordVersion) || access.passwordVersion < 1) {
-    fail(401, "The Student ID or password is incorrect.");
+  if (student.status !== "active" || !student.schoolId || !access.pinHash || !access.pinSalt ||
+      !Number.isInteger(access.pinVersion) || access.pinVersion < 1) {
+    fail(401, "The Student ID or PIN is incorrect.");
   }
   const schoolSnap = await db.doc("schools/" + student.schoolId).get();
   if (!schoolSnap.exists || schoolSnap.data().status !== "approved") fail(401, "The Student ID or password is incorrect.");
-  const candidate = crypto.scryptSync(password, access.passwordSalt, 64);
-  const stored = Buffer.from(access.passwordHash, "hex");
+  const candidate = crypto.scryptSync(pin, access.pinSalt, 64);
+  const stored = Buffer.from(access.pinHash, "hex");
   if (stored.length !== candidate.length || !crypto.timingSafeEqual(candidate, stored)) {
-    fail(401, "The Student ID or password is incorrect.");
+    fail(401, "The Student ID or PIN is incorrect.");
   }
   const authUid = "stu_" + crypto.createHash("sha256").update(student.schoolId + ":" + doc.id).digest("hex").slice(0, 32);
   try { await app.auth().getUser(authUid); }
@@ -1091,7 +1091,7 @@ async function studentPortalLogin(body, app, req) {
   }
   const customToken = await app.auth().createCustomToken(authUid, {
     edunexaRole: "student", schoolId: student.schoolId, studentRecordId: doc.id,
-    studentId, studentAccessVersion: access.passwordVersion
+    studentId, studentPinVersion: access.pinVersion
   });
   await db.collection("platformActivity").add({
     actorUid: authUid, actorEmail: "", actorType: "student", schoolId: student.schoolId,
@@ -1100,24 +1100,24 @@ async function studentPortalLogin(body, app, req) {
   });
   return { customToken };
 }
-async function issueStudentPortalPassword(actor, schoolId, body) {
-  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can issue or reset student passwords.");
+async function issueStudentPortalPin(actor, schoolId, body) {
+  if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can issue or reset student PINs.");
   const id = requireText(body.studentRecordId, "Student record ID", 128);
   const ref = actor.db.doc("students/" + id), snap = await ref.get();
   if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
   const student = snap.data();
-  if (student.status !== "active") fail(409, "Only active students can receive a Student Connect password.");
-  const temporaryPassword = crypto.randomBytes(18).toString("base64url");
-  const passwordVersion = Math.max(0, Number(student.studentAccess?.passwordVersion) || 0) + 1;
-  const passwordSalt = crypto.randomBytes(16).toString("hex");
-  const passwordHash = crypto.scryptSync(temporaryPassword, passwordSalt, 64).toString("hex");
+  if (student.status !== "active") fail(409, "Only active students can receive a Student Connect PIN.");
+  const temporaryPin = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+  const pinVersion = Math.max(0, Number(student.studentAccess?.pinVersion) || 0, Number(student.studentAccess?.passwordVersion) || 0) + 1;
+  const pinSalt = crypto.randomBytes(16).toString("hex");
+  const pinHash = crypto.scryptSync(temporaryPin, pinSalt, 64).toString("hex");
   await ref.update({
-    studentAccess: { passwordHash, passwordSalt, passwordVersion, issuedAt: admin.firestore.FieldValue.serverTimestamp(), issuedBy: actor.uid },
+    studentAccess: { pinHash, pinSalt, pinVersion, issuedAt: admin.firestore.FieldValue.serverTimestamp(), issuedBy: actor.uid },
     updatedAt: admin.firestore.FieldValue.serverTimestamp()
   });
-  await audit(actor, schoolId, "student.portal_password_issued", id);
-  return { studentId: student.studentId || "", name: student.name || "", temporaryPassword,
-    note: "Share this temporary password securely. It is displayed only once. Resetting it invalidates the previous password and active student sessions." };
+  await audit(actor, schoolId, "student.portal_pin_issued", id);
+  return { studentId: student.studentId || "", name: student.name || "", temporaryPin,
+    note: "Share this PIN securely. It is displayed only once. Resetting it invalidates the previous PIN and active student sessions." };
 }
 async function getStudentPortalData(actor, schoolId) {
   if (actor.role !== "student" || actor.schoolId !== schoolId || !actor.studentRecordId) fail(403, "Student access is required.");
@@ -1186,7 +1186,7 @@ export default async function handler(req, res) {
     if(["teacher","staff"].includes(actor.role)&&["staff.create","staff.bulk","staff.update","staff.list","staff.attendance.list","staff.leave.review","teachers.list","teachers.create"].includes(action)) fail(403,"Teachers and staff cannot administer staff or teacher records.");
     let result;
     switch (action) {
-      case "students.portal.password.issue": result = await issueStudentPortalPassword(actor, schoolId, body); break;
+      case "students.portal.pin.issue": result = await issueStudentPortalPin(actor, schoolId, body); break;
       case "student.portal.get": result = await getStudentPortalData(actor, schoolId); break;
       case "staff.list": result=await listStaff(actor,schoolId); break;
       case "staff.create": result=await createStaff(actor,schoolId,body,app); break;
