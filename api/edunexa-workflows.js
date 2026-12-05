@@ -66,7 +66,7 @@ async function authenticate(req, app) {
     const studentSnap = await db.doc("students/" + studentRecordId).get();
     const student = studentSnap.exists ? studentSnap.data() : null;
     if (!student || student.schoolId !== schoolId || student.status !== "active" ||
-        student.studentId !== decoded.studentId) fail(403, "This student account is no longer active.");
+        student.studentId !== decoded.studentId || !student.studentAccess || student.studentAccess.pinVersion !== decoded.studentAccessVersion) fail(403, "This student session is no longer valid. Sign in again.");
     const schoolSnap = await db.doc("schools/" + schoolId).get();
     if (!schoolSnap.exists || schoolSnap.data().status !== "approved") fail(403, "This school is not currently available.");
     return { uid: decoded.uid, email: "", role: "student", platformAdmin: false,
@@ -1087,7 +1087,7 @@ async function studentPortalLogin(body, app, req) {
     await app.auth().createUser({ uid: authUid, displayName: cleanString(student.name, 100), disabled: false });
   }
   const customToken = await app.auth().createCustomToken(authUid, {
-    edunexaRole: "student", schoolId, studentRecordId: doc.id, studentId
+    edunexaRole: "student", schoolId, studentRecordId: doc.id, studentId, studentAccessVersion: access.pinVersion
   });
   await db.collection("platformActivity").add({
     actorUid: authUid, actorEmail: "", actorType: "student", schoolId,
@@ -1104,10 +1104,11 @@ async function issueStudentPortalPin(actor, schoolId, body) {
   const student = snap.data();
   if (student.status !== "active") fail(409, "Only active students can receive a Student Connect PIN.");
   const pin = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+  const pinVersion = Math.max(0, Number(student.studentAccess?.pinVersion) || 0) + 1;
   const salt = crypto.randomBytes(16).toString("hex");
   const pinHash = crypto.scryptSync(pin, salt, 64).toString("hex");
   await ref.update({
-    studentAccess: { pinHash, pinSalt: salt, pinVersion: 1, issuedAt: admin.firestore.FieldValue.serverTimestamp(), issuedBy: actor.uid },
+    studentAccess: { pinHash, pinSalt: salt, pinVersion, issuedAt: admin.firestore.FieldValue.serverTimestamp(), issuedBy: actor.uid },
     updatedAt: admin.firestore.FieldValue.serverTimestamp()
   });
   await audit(actor, schoolId, "student.portal_pin_issued", id);
