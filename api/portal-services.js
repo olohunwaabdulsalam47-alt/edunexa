@@ -98,6 +98,26 @@ async function registerParent(req,body,firebase){
     createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
   return {customToken,school};
 }
+async function linkAdditionalChild(actor,body){
+  if(actor.role!=="parent")fail(403,"Parent access is required.");
+  const code=clean(body.invitationCode,20).toUpperCase();
+  if(!code)fail(400,"Enter the invitation code supplied by the school.");
+  const inviteRef=actor.db.doc("parentInvitations/"+hash(code)),inviteSnap=await inviteRef.get(),invite=inviteSnap.exists?inviteSnap.data():null;
+  if(!invite||invite.schoolId!==actor.schoolId||invite.status!=="pending"||invite.parentEmail!==String(actor.parent.email||"").toLowerCase()||!invite.expiresAt||invite.expiresAt.toMillis()<=Date.now())fail(403,"Invitation code is invalid, expired, already used, or belongs to another email.");
+  const student=await actor.db.doc("students/"+invite.studentRecordId).get();
+  if(!student.exists||student.data().schoolId!==actor.schoolId||student.data().status!=="active")fail(404,"The linked student is not active.");
+  const parentRef=actor.db.doc("parents/"+actor.uid);
+  await actor.db.runTransaction(async tx=>{
+    const fresh=await tx.get(inviteRef),parentSnap=await tx.get(parentRef);
+    if(!fresh.exists||fresh.data().status!=="pending"||fresh.data().expiresAt.toMillis()<=Date.now()||!parentSnap.exists)fail(409,"Invitation is no longer available.");
+    const linked=Array.isArray(parentSnap.data().linkedStudents)?parentSnap.data().linkedStudents:[];
+    if(linked.includes(invite.studentRecordId))fail(409,"This child is already linked to your account.");
+    if(linked.length>=10)fail(409,"A parent account can link up to ten children.");
+    tx.update(inviteRef,{status:"used",usedBy:actor.uid,usedAt:admin.firestore.FieldValue.serverTimestamp()});
+    tx.update(parentRef,{linkedStudents:admin.firestore.FieldValue.arrayUnion(invite.studentRecordId),updatedAt:admin.firestore.FieldValue.serverTimestamp()});
+  });
+  return {linked:true,studentName:clean(student.data().name,120)};
+}
 async function publishResult(actor,body){
   const studentRecordId=clean(body.studentRecordId,128),session=clean(body.academicSession,20),term=clean(body.term,40);
   const subjects=Array.isArray(body.subjects)?body.subjects:[];
@@ -179,11 +199,11 @@ export default async function handler(req,res){
       result=await schoolIdentity(firebase.firestore(),m[1]);
       return res.status(200).json({ok:true,action,result});
     }
-    if(["student.portal.get","parent.dashboard.get"].includes(action)){
+    if(["student.portal.get","parent.dashboard.get","parent.child.link"].includes(action)){
       const actor=await portalActor(req,firebase);
       if(action==="student.portal.get"&&actor.role!=="student")fail(403,"Student access is required.");
-      if(action==="parent.dashboard.get"&&actor.role!=="parent")fail(403,"Parent access is required.");
-      result=action==="student.portal.get"?await studentPortalData(actor):await parentDashboard(actor);
+      if(["parent.dashboard.get","parent.child.link"].includes(action)&&actor.role!=="parent")fail(403,"Parent access is required.");
+      result=action==="student.portal.get"?await studentPortalData(actor):action==="parent.child.link"?await linkAdditionalChild(actor,body):await parentDashboard(actor);
       return res.status(200).json({ok:true,action,result});
     }
     const actor=await adminActor(req,firebase);
