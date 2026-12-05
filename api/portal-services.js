@@ -138,6 +138,62 @@ async function linkAdditionalChild(actor,body){
   });
   return {linked:true,studentName:clean(student.data().name,120)};
 }
+async function inspectParentAccount(actor,body,firebase){
+  const email=clean(body.parentEmail,160).toLowerCase();
+  if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) fail(400,"Enter a valid parent email address.");
+  let user;
+  try{user=await firebase.auth().getUserByEmail(email);}
+  catch(error){if(error.code==="auth/user-not-found")fail(404,"No EDUNEXA account was found for this email.");throw error;}
+  const claims=user.customClaims||{},role=clean(claims.edunexaRole,32)||"unassigned";
+  const parentSnap=await actor.db.doc("parents/"+user.uid).get();
+  const parent=parentSnap.exists?parentSnap.data():null;
+  let status="not_parent_account",message="This email belongs to another EDUNEXA account type. It cannot be linked as a parent.";
+  if(role==="parent"){
+    if(claims.schoolId!==actor.schoolId||(parent&&parent.schoolId!==actor.schoolId)){
+      status="different_school";message="This parent account belongs to a different school. It cannot be linked here.";
+    }else if(!parent){
+      status="parent_record_missing";message="The account has the Parent role for this school, but its parent record is missing. Administrator review is required.";
+    }else if(parent.status!=="active"){
+      status="parent_inactive";message="The parent account is not active. Reactivate it through a reviewed account-recovery process before linking.";
+    }else{
+      status="eligible";message="Verified parent account for this school. It can be linked to a student.";
+    }
+  }
+  const linkedIds=Array.isArray(parent?.linkedStudents)?parent.linkedStudents:[];
+  const linkedChildren=[];
+  for(const id of linkedIds.slice(0,10)){
+    const child=await actor.db.doc("students/"+id).get();
+    if(child.exists&&child.data().schoolId===actor.schoolId)linkedChildren.push({studentRecordId:id,studentId:clean(child.data().studentId,80),name:clean(child.data().name,120),className:clean(child.data().className,80)});
+  }
+  return {email:user.email||email,displayName:clean(user.displayName,120),role,status,message,parentName:clean(parent?.name,120),parentStatus:clean(parent?.status,24),linkedChildren};
+}
+async function linkVerifiedParentAccount(actor,body,firebase){
+  const email=clean(body.parentEmail,160).toLowerCase();
+  const studentIdentifier=clean(body.studentRecordId,128);
+  if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!studentIdentifier)fail(400,"Parent email and student ID are required.");
+  const student=await resolveStudentRecord(actor.db,actor.schoolId,studentIdentifier);
+  if(student.snap.data().status!=="active")fail(409,"Only an active student can be linked to a parent account.");
+  let user;
+  try{user=await firebase.auth().getUserByEmail(email);}
+  catch(error){if(error.code==="auth/user-not-found")fail(404,"No EDUNEXA account was found for this email.");throw error;}
+  const claims=user.customClaims||{};
+  if(claims.edunexaRole!=="parent")fail(403,"This email belongs to a different EDUNEXA account type. It cannot be linked as a parent.");
+  if(claims.schoolId!==actor.schoolId)fail(403,"This parent account belongs to a different school.");
+  const parentRef=actor.db.doc("parents/"+user.uid);
+  await actor.db.runTransaction(async tx=>{
+    const parentSnap=await tx.get(parentRef);
+    if(!parentSnap.exists)fail(409,"The Parent-role account has no parent record. Do not create another account; administrator review is required.");
+    const parent=parentSnap.data();
+    if(parent.schoolId!==actor.schoolId)fail(403,"This parent record belongs to a different school.");
+    if(parent.status!=="active")fail(403,"This parent account is not active.");
+    const linked=Array.isArray(parent.linkedStudents)?parent.linkedStudents:[];
+    if(linked.includes(student.id))fail(409,"This parent is already linked to this student.");
+    if(linked.length>=10)fail(409,"This parent account has reached the ten-child linking limit.");
+    tx.update(parentRef,{linkedStudents:admin.firestore.FieldValue.arrayUnion(student.id),updatedAt:admin.firestore.FieldValue.serverTimestamp(),lastLinkedBy:actor.uid});
+  });
+  await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,actorType:"administrator",action:"parent.account.linked",targetId:student.id,details:{parentEmail:email},createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
+  return {linked:true,parentEmail:email,studentId:student.snap.data().studentId||"",studentName:clean(student.snap.data().name,120)};
+}
 async function publishResult(actor,body){
   const studentRecordId=clean(body.studentRecordId,128),session=clean(body.academicSession,20),term=clean(body.term,40);
   const subjects=Array.isArray(body.subjects)?body.subjects:[];
@@ -230,7 +286,7 @@ export default async function handler(req,res){
     }
     const actor=await adminActor(req,firebase);
     if(action==="academic.result.publish")result=await publishResult(actor,body);
-    else if(action==="portal.notification.create")result=await createPortalNotification(actor,body);
+    else if(action==="portal.notification.create")result=await createPortalNotification(actor,body);\n    else if(action==="parent.account.inspect")result=await inspectParentAccount(actor,body,firebase);\n    else if(action==="parent.account.link")result=await linkVerifiedParentAccount(actor,body,firebase);
     else fail(404,"Unknown portal service action.");
     return res.status(200).json({ok:true,action,result});
   }catch(error){
