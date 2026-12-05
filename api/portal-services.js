@@ -249,6 +249,58 @@ async function linkVerifiedParentAccount(actor,body,firebase){
   await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,actorType:"administrator",action:"parent.account.linked",targetId:student.id,details:{parentEmail:email},createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
   return {linked:true,parentEmail:email,studentId:student.snap.data().studentId||"",studentName:clean(student.snap.data().name,120)};
 }
+
+async function requestAdditionalChild(actor,body){
+  const studentId=clean(body.studentId,80).toUpperCase(),dateOfBirth=clean(body.dateOfBirth,10);
+  if(!/^EDU-STU-[A-F0-9]{10}$/.test(studentId)||!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth))fail(400,"Enter a valid Student ID and date of birth.");
+  const parent=actor.parent,linked=Array.isArray(parent.linkedStudents)?parent.linkedStudents:[];
+  if(linked.length>=10)fail(409,"Your account has reached the ten-child limit.");
+  const matches=await actor.db.collection("students").where("schoolId","==",actor.schoolId).where("studentId","==",studentId).limit(2).get();
+  if(matches.size!==1)fail(404,"We could not verify those details. Check them or contact your school.");
+  const doc=matches.docs[0],student=doc.data(),guardian=student.guardian&&typeof student.guardian==="object"?student.guardian:{};
+  const guardianEmail=clean(guardian.email||guardian.parentEmail||student.guardianEmail||student.parentEmail,160).toLowerCase();
+  if(student.status!=="active"||clean(student.dateOfBirth,10)!==dateOfBirth||!guardianEmail||guardianEmail!==String(parent.email||"").toLowerCase())
+    fail(404,"We could not verify those details. Check them or contact your school.");
+  if(linked.includes(doc.id))fail(409,"This child is already linked to your account.");
+  const col=actor.db.collection("parentChildLinkRequests");
+  const pending=await col.where("schoolId","==",actor.schoolId).where("parentUid","==",actor.uid).where("studentRecordId","==",doc.id).where("status","==","pending").limit(1).get();
+  if(!pending.empty)fail(409,"A request for this child is already awaiting school approval.");
+  const ref=col.doc();
+  await ref.create({schoolId:actor.schoolId,parentUid:actor.uid,parentEmail:clean(parent.email,160),parentName:clean(parent.name,120),
+    studentRecordId:doc.id,studentId,studentName:clean(student.name,120),className:clean(student.className,80),
+    status:"pending",requestedAt:admin.firestore.FieldValue.serverTimestamp()});
+  await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,actorType:"parent",
+    action:"parent.child_link.requested",targetId:ref.id,createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
+  return {requested:true,message:"Your request has been sent to the school administrator for review."};
+}
+async function listParentChildLinkRequests(actor){
+  const snap=await actor.db.collection("parentChildLinkRequests").where("schoolId","==",actor.schoolId).where("status","==","pending").limit(100).get();
+  return {requests:snap.docs.map(d=>{const x=d.data();return{id:d.id,parentName:clean(x.parentName,120),parentEmail:clean(x.parentEmail,160),studentName:clean(x.studentName,120),studentId:clean(x.studentId,80),className:clean(x.className,80),requestedAt:nowIso(x.requestedAt)};})};
+}
+async function reviewParentChildLinkRequest(actor,body){
+  const requestId=clean(body.requestId,128),decision=clean(body.decision,16).toLowerCase(),reason=clean(body.reason,300);
+  if(!requestId||!["approve","reject"].includes(decision))fail(400,"A valid request and decision are required.");
+  const requestRef=actor.db.doc("parentChildLinkRequests/"+requestId);
+  await actor.db.runTransaction(async tx=>{
+    const reqSnap=await tx.get(requestRef);
+    if(!reqSnap.exists||reqSnap.data().schoolId!==actor.schoolId)fail(404,"Request not found.");
+    const req=reqSnap.data();
+    if(req.status!=="pending")fail(409,"This request has already been reviewed.");
+    if(decision==="reject"){tx.update(requestRef,{status:"rejected",reviewedBy:actor.uid,reviewedAt:admin.firestore.FieldValue.serverTimestamp(),reviewReason:reason});return;}
+    const parentRef=actor.db.doc("parents/"+req.parentUid),studentRef=actor.db.doc("students/"+req.studentRecordId);
+    const [pSnap,sSnap]=await Promise.all([tx.get(parentRef),tx.get(studentRef)]);
+    if(!pSnap.exists||!sSnap.exists)fail(409,"The parent or student record is no longer available.");
+    const p=pSnap.data(),s=sSnap.data(),linked=Array.isArray(p.linkedStudents)?p.linkedStudents:[];
+    if(p.schoolId!==actor.schoolId||p.status!=="active"||s.schoolId!==actor.schoolId||s.status!=="active")fail(409,"The parent or student account is no longer eligible.");
+    if(linked.includes(req.studentRecordId))fail(409,"This child is already linked to this parent.");
+    if(linked.length>=10)fail(409,"This parent account has reached the ten-child limit.");
+    tx.update(parentRef,{linkedStudents:admin.firestore.FieldValue.arrayUnion(req.studentRecordId),updatedAt:admin.firestore.FieldValue.serverTimestamp(),lastLinkedBy:actor.uid});
+    tx.update(requestRef,{status:"approved",reviewedBy:actor.uid,reviewedAt:admin.firestore.FieldValue.serverTimestamp()});
+  });
+  await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,actorType:"administrator",
+    action:"parent.child_link.request."+decision,targetId:requestId,details:{reason},createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
+  return {reviewed:true,decision};
+}
 async function publishResult(actor,body){
   const studentRecordId=clean(body.studentRecordId,128),session=clean(body.academicSession,20),term=clean(body.term,40);
   const subjects=Array.isArray(body.subjects)?body.subjects:[];
@@ -332,11 +384,12 @@ export default async function handler(req,res){
       result=await schoolIdentity(db,schoolId);
       return res.status(200).json({ok:true,action,result});
     }
-    if(["student.portal.get","parent.dashboard.get"].includes(action)){
+    if(["student.portal.get","parent.dashboard.get","parent.child_link.request"].includes(action)){
       const actor=await portalActor(req,firebase);
       if(action==="student.portal.get"&&actor.role!=="student")fail(403,"Student access is required.");
       if(action==="parent.dashboard.get"&&actor.role!=="parent")fail(403,"Parent access is required.");
-      result=action==="student.portal.get"?await studentPortalData(actor):await parentDashboard(actor);
+      if(action==="parent.child_link.request"&&actor.role!=="parent")fail(403,"Parent access is required.");
+      result=action==="student.portal.get"?await studentPortalData(actor):action==="parent.dashboard.get"?await parentDashboard(actor):await requestAdditionalChild(actor,body);
       return res.status(200).json({ok:true,action,result});
     }
     const actor=await adminActor(req,firebase);
@@ -346,6 +399,8 @@ export default async function handler(req,res){
     else if(action==="parent.account.inspect")result=await inspectParentAccount(actor,body,firebase);
     else if(action==="parent.account.link")result=await linkVerifiedParentAccount(actor,body,firebase);
     else if(action==="parent.account.convert")result=await convertUnassignedParentAccount(actor,body,firebase);
+    else if(action==="parent.link.requests.list")result=await listParentChildLinkRequests(actor);
+    else if(action==="parent.link.request.review")result=await reviewParentChildLinkRequest(actor,body);
     else fail(404,"Unknown portal service action.");
     return res.status(200).json({ok:true,action,result});
   }catch(error){
