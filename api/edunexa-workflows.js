@@ -452,10 +452,10 @@ async function provisionParentAccount(actor, schoolId, studentRecordId, guardian
   return { status:"created",email,setupLink,message:"Parent account created and linked. Share the private setup link with the parent." };
 }
 async function createStudent(actor, schoolId, body, options = {}) {
-  if (actor.role !== "administrator" && !["teacher","staff"].includes(actor.role) && !actor.platformAdmin) fail(403, "You are not authorized to register students.");
+  if (actor.role !== "administrator" && actor.role !== "teacher" && !actor.platformAdmin) fail(403, "Only the school administrator or an authorized teacher can register students.");
   const name = requireText(body.name || body.fullName, "Student name");
   const className = requireText(body.className, "Class", 80);
-  if (["teacher","staff"].includes(actor.role) && !actor.assignedClasses.includes(className)) fail(403, "You can register students only in your assigned classes.");
+  if (actor.role === "teacher" && !actor.assignedClasses.includes(className)) fail(403, "You can register students only in your assigned classes.");
   const gender = cleanString(body.gender, 24).toLowerCase();
   if (gender && !["male","female","other","prefer_not_to_say"].includes(gender)) fail(400, "Invalid gender value.");
   const admissionNumber = cleanString(body.admissionNumber, 50);
@@ -1299,7 +1299,7 @@ export default async function handler(req, res) {
     if (["attendance.approve", "attendance.correction.review"].includes(action) && actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can approve attendance or review corrections.");
     if (["teacher","staff"].includes(actor.role) && ["students.update","students.status","students.bulk","students.transition","students.uploadUrl","students.file.save","students.files.list","students.history","teachers.create"].includes(action)) fail(403, "Teachers and staff may register students only in their assigned classes and cannot edit or manage existing records.");
     if(actor.role==="student" && !["student.portal.get","student.portal.pin.change"].includes(action)) fail(403, "Students may access only their own Student Connect dashboard.");
-    if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list","students.list","students.create","attendance.create","attendance.submit","attendance.correction.request","attendance.correction.sessions","attendance.corrections.list","attendance.report","profile.get","profile.update","profile.photo.uploadUrl","profile.photo.save","school.identity.get"].includes(action)) fail(403,"Staff accounts may access only their own profile and teacher-level functions for assigned classes.");
+    if(actor.role==="staff"&&!["staff.profile.get","staff.attendance","staff.leave.create","staff.leave.list","students.list","attendance.create","attendance.submit","attendance.correction.request","attendance.correction.sessions","attendance.corrections.list","attendance.report","profile.get","profile.update","profile.photo.uploadUrl","profile.photo.save","school.identity.get"].includes(action)) fail(403,"Staff accounts may access only their own profile and teacher-level functions for assigned classes.");
     if(["teacher","staff"].includes(actor.role)&&["staff.create","staff.bulk","staff.update","staff.list","staff.attendance.list","staff.leave.review","teachers.list","teachers.create"].includes(action)) fail(403,"Teachers and staff cannot administer staff or teacher records.");
     let result;
     switch (action) {
