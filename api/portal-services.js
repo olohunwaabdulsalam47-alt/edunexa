@@ -53,7 +53,7 @@ async function schoolIdentity(db,schoolId){
 async function resolveStudentRecord(db,schoolId,identifier){
   let ref=db.doc("students/"+identifier),snap=await ref.get();
   if(!snap.exists){
-    const matches=await db.collection("students").where("schoolId","==",schoolId).where("studentId","==",identifier.toUpperCase()).limit(2).get();
+    const matches=await db.collection("students").where("studentId","==",identifier.toUpperCase()).limit(2).get();
     if(matches.size!==1)fail(404,"Student not found. Enter the Firestore record ID or the EDUNEXA Student ID.");
     ref=matches.docs[0].ref;snap=matches.docs[0];
   }
@@ -65,7 +65,7 @@ async function issueParentInvite(actor,body){
   if(!studentRecordId||!parentEmail||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) fail(400,"Enter a valid student record ID and parent email.");
   const resolved=await resolveStudentRecord(actor.db,actor.schoolId,studentRecordId),snap=resolved.snap;
   if(snap.data().status!=="active") fail(404,"Active student not found in this school.");
-  const code=crypto.randomBytes(5).toString("hex").toUpperCase(),codeHash=hash(code);
+  const code=crypto.randomBytes(16).toString("hex").toUpperCase(),codeHash=hash(code);
   const inviteRef=actor.db.doc("parentInvitations/"+codeHash);
   await inviteRef.create({schoolId:actor.schoolId,studentRecordId:resolved.id,parentEmail,createdBy:actor.uid,
     status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),
