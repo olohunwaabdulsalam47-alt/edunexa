@@ -215,13 +215,13 @@ export default async function handler(req,res){
   try{
     const body=typeof req.body==="string"?JSON.parse(req.body):req.body||{},action=clean(body.action,64),firebase=app();
     let result;
-    if(action==="parent.register"){result=await registerParent(req,body,firebase);return res.status(200).json({ok:true,action,result});}
+    if(action==="parent.register"||action==="parent.child.link"||action==="parent.invite.create") fail(410,"Parent accounts are created only by the school administrator during student registration. Please request your private setup link from the school.");
     if(action==="school.identity.public"){
       const db=firebase.firestore(),schoolId=await schoolIdFromCode(db,body.schoolCode);
       result=await schoolIdentity(db,schoolId);
       return res.status(200).json({ok:true,action,result});
     }
-    if(["student.portal.get","parent.dashboard.get","parent.child.link"].includes(action)){
+    if(["student.portal.get","parent.dashboard.get"].includes(action)){
       const actor=await portalActor(req,firebase);
       if(action==="student.portal.get"&&actor.role!=="student")fail(403,"Student access is required.");
       if(["parent.dashboard.get","parent.child.link"].includes(action)&&actor.role!=="parent")fail(403,"Parent access is required.");
