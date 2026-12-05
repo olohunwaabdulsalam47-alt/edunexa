@@ -1047,6 +1047,21 @@ export default async function handler(req, res) {
     const body = parseBody(req);
     const action = cleanString(body.action, 64);
     const app = getApp();
+    if (action === "school.identity.public") {
+      const schoolCode = cleanString(body.schoolCode, 160).toUpperCase();
+      const match = /^EDU-([A-Z0-9_-]{20,128})$/.exec(schoolCode);
+      if (!match) fail(400, "Enter a valid school code.");
+      const publicDb = admin.firestore(app);
+      const schoolSnap = await publicDb.doc("schools/" + match[1]).get();
+      if (!schoolSnap.exists) fail(404, "School not found. Check the school code.");
+      const school = schoolSnap.data() || {};
+      if (school.status !== "approved" || school.schoolCode !== schoolCode) fail(404, "This school is not currently available.");
+      return res.status(200).json({ ok: true, action, result: {
+        schoolName: cleanString(school.schoolName, 160) || "Your School",
+        schoolCode: cleanString(school.schoolCode, 160),
+        logoUrl: cleanString(school.schoolLogoUrl || school.logoUrl || school.branding?.logoUrl, 2048)
+      }});
+    }
     const actor = await authenticate(req, app);
     const { schoolId } = await resolveSchool(actor, body.schoolId);
     if (["attendance.create", "attendance.submit", "attendance.correction.request"].includes(action) && !["teacher","staff"].includes(actor.role)) fail(403, "Only an authorized teacher or assigned staff member can record or submit attendance.");
