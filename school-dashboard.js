@@ -167,10 +167,14 @@ $("refreshAttendanceCorrections").addEventListener("click",()=>loadAttendanceCor
 $("logoutButton").addEventListener("click",async()=>{await signOut(auth);location.replace("./school-login.html");});
 async function loadPendingAttendance(){
  const rows=await api("attendance.pending");
+ setDashboardText("pendingAttendanceCount",rows.length);
  $("pendingAttendanceTable").innerHTML=rows.length?rows.map(s=>"<tr><td>"+esc(s.date)+"</td><td>"+esc(s.className)+"</td><td>"+esc(s.subject||"—")+"</td><td>"+esc(s.entryCount)+" <details><summary>Review entries</summary><div>"+(s.entries||[]).map(x=>"<p>"+esc(x.name)+" · "+esc(x.studentId)+" — "+esc(x.status)+"</p>").join("")+"</div></details></td><td><button class=\"btn gold small\" type=\"button\" data-approve-session=\""+esc(s.sessionId)+"\">Approve</button></td></tr>").join(""):"<tr><td colspan=\"5\" class=\"empty\">No attendance sessions are awaiting approval.</td></tr>";
+ const dashboardList=$("dashboardPendingAttendanceList");
+ if(dashboardList)dashboardList.innerHTML=rows.length?rows.map(s=>'<div class="review-row"><strong>'+esc(s.date)+' · '+esc(s.className)+'</strong><p>'+esc(s.subject||"General")+' · '+esc(s.entryCount)+' student entries awaiting review</p><span class="pill warning">Awaiting approval</span></div>').join(""):'<p class="empty">There are no attendance sessions awaiting approval.</p>';
 }
 $("pendingAttendanceTable").addEventListener("click",async e=>{const btn=e.target.closest("[data-approve-session]");if(!btn)return;const id=btn.dataset.approveSession;if(!confirm("Approve this teacher-submitted attendance record?"))return;btn.disabled=true;try{await api("attendance.approve",{sessionId:id});alert("Attendance approved successfully.");await loadPendingAttendance();}catch(err){alert(err.message);btn.disabled=false;}});
 $("refreshPendingAttendance").addEventListener("click",()=>loadPendingAttendance().catch(e=>alert(e.message)));
+$("refreshDashboardPendingAttendance").addEventListener("click",()=>loadPendingAttendance().catch(e=>alert(e.message)));
 async function loadStaff(){
  const rows=await api("staff.list");
  $("staffTable").innerHTML=rows.length?rows.map(x=>"<tr><td>"+esc(x.staffId)+"</td><td><b>"+esc(x.name)+"</b><br>"+esc(x.jobTitle||x.category)+"</td><td>"+esc(x.employmentDate||"—")+"<br>"+esc(x.employmentType||"")+"</td><td>"+esc([...(x.assignedClasses||[]),...(x.assignedSubjects||[])].join(", ")||"—")+"</td><td><span class='pill "+(x.active?"":"red")+"'>"+(x.active?"Active":"Inactive")+"</span></td><td><button class='btn light small' data-staff-edit='"+esc(x.id)+"'>Edit</button></td></tr>").join(""):'<tr><td colspan="6" class="empty">No other staff accounts registered yet.</td></tr>';
@@ -248,7 +252,8 @@ onAuthStateChanged(auth,async user=>{
       if($("teacherStaffAttendancePanel"))$("teacherStaffAttendancePanel").hidden=false;
       if($("teacherLeavePanel"))$("teacherLeavePanel").hidden=false;
       await loadTeacherLeaveRequests().catch(e=>{$("teacherLeaveStatus").textContent=e.message;});
-      if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=false;
+      if($("dashboardPendingAttendancePanel"))$("dashboardPendingAttendancePanel").hidden=true;
+       if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=false;
       if($("attendanceApprovalPanel"))$("attendanceApprovalPanel").hidden=true;
        if($("attendanceCorrectionReviewPanel"))$("attendanceCorrectionReviewPanel").hidden=true;
        if($("attendanceAnalyticsPanel"))$("attendanceAnalyticsPanel").hidden=true;
@@ -266,7 +271,8 @@ onAuthStateChanged(auth,async user=>{
       document.querySelector(".avatar").textContent="A";
       await loadOwnProfile().catch(e=>notice("Administrator profile photo could not load: "+e.message,true));
       if(school.dashboardPreferences?.academicSession&&$("academicSession"))$("academicSession").value=school.dashboardPreferences.academicSession;
-      if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=true;
+      if($("dashboardPendingAttendancePanel"))$("dashboardPendingAttendancePanel").hidden=false;
+       if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=true;
       if($("attendanceApprovalPanel"))$("attendanceApprovalPanel").hidden=false;
        if($("attendanceCorrectionReviewPanel"))$("attendanceCorrectionReviewPanel").hidden=false;
        if($("attendanceAnalyticsPanel"))$("attendanceAnalyticsPanel").hidden=false;
