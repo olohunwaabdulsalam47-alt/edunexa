@@ -255,8 +255,8 @@ async function requestAdditionalChild(actor,body){
   if(!/^EDU-STU-[A-F0-9]{10}$/.test(studentId)||!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth))fail(400,"Enter a valid Student ID and date of birth.");
   const parent=actor.parent,linked=Array.isArray(parent.linkedStudents)?parent.linkedStudents:[];
   if(linked.length>=10)fail(409,"Your account has reached the ten-child limit.");
-  const candidates=await actor.db.collection("students").where("schoolId","==",actor.schoolId).limit(1000).get();
-  const matches=candidates.docs.filter(d=>clean(d.data().studentId,80).toUpperCase()===studentId);
+  const candidates=await actor.db.collection("students").where("studentId","==",studentId).limit(10).get();
+  const matches=candidates.docs.filter(d=>d.data().schoolId===actor.schoolId);
   if(matches.length!==1)fail(404,"We could not verify those details. Check them or contact your school.");
   const doc=matches[0],student=doc.data(),guardian=student.guardian&&typeof student.guardian==="object"?student.guardian:{};
   const guardianEmail=clean(guardian.email||guardian.parentEmail||student.guardianEmail||student.parentEmail,160).toLowerCase();
