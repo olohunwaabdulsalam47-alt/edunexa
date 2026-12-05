@@ -287,6 +287,7 @@ onAuthStateChanged(auth,async user=>{
     const isTeacher=token.claims.edunexaRole==="teacher";
     const isStaff=token.claims.edunexaRole==="staff";
     currentRole=isTeacher?"teacher":isStaff?"staff":"administrator";
+    const parentRequestNav=document.querySelector('[data-page="parentRequests"]');if(parentRequestNav)parentRequestNav.hidden=currentRole!=="administrator";
     if(isTeacher||isStaff){
        document.body.classList.add("teacher-staff-dashboard");
        $("studentIdsStatCard").hidden=true;
