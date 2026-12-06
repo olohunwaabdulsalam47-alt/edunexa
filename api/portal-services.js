@@ -170,6 +170,29 @@ async function inspectParentAccount(actor,body,firebase){
   return {email:user.email||email,displayName:clean(user.displayName,120),role,status,message,parentName:clean(parent?.name,120),parentStatus:clean(parent?.status,24),linkedChildren};
 }
 
+async function setParentAccountStatus(actor,body,firebase){
+  const email=clean(body.parentEmail,160).toLowerCase();
+  if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||typeof body.active!=="boolean")
+    fail(400,"A valid parent email and account status are required.");
+  let user;
+  try{user=await firebase.auth().getUserByEmail(email);}
+  catch(error){if(error.code==="auth/user-not-found")fail(404,"Parent account not found.");throw error;}
+  const claims=user.customClaims||{};
+  if(claims.edunexaRole!=="parent"||claims.schoolId!==actor.schoolId)
+    fail(403,"Only a Parent Connect account belonging to this school can be changed.");
+  const ref=actor.db.doc("parents/"+user.uid);
+  await actor.db.runTransaction(async tx=>{
+    const snap=await tx.get(ref),parent=snap.exists?snap.data():null;
+    if(!parent||parent.schoolId!==actor.schoolId)fail(404,"Parent record not found in this school.");
+    tx.update(ref,{status:body.active?"active":"inactive",updatedAt:admin.firestore.FieldValue.serverTimestamp(),statusUpdatedAt:admin.firestore.FieldValue.serverTimestamp(),statusUpdatedBy:actor.uid});
+  });
+  await firebase.auth().updateUser(user.uid,{disabled:!body.active});
+  await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,actorType:"administrator",
+    action:body.active?"parent.account.reactivated":"parent.account.deactivated",targetId:user.uid,
+    details:{parentEmail:email},createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
+  return {saved:true,email,active:body.active};
+}
+
 async function convertUnassignedParentAccount(actor,body,firebase){
   const email=clean(body.parentEmail,160).toLowerCase();
   const identifier=clean(body.studentRecordId,128);
@@ -403,6 +426,7 @@ export default async function handler(req,res){
     else if(action==="academic.result.publish")result=await publishResult(actor,body);
     else if(action==="portal.notification.create")result=await createPortalNotification(actor,body);
     else if(action==="parent.account.inspect")result=await inspectParentAccount(actor,body,firebase);
+    else if(action==="parent.account.status")result=await setParentAccountStatus(actor,body,firebase);
     else if(action==="parent.account.link")result=await linkVerifiedParentAccount(actor,body,firebase);
     else if(action==="parent.account.convert")result=await convertUnassignedParentAccount(actor,body,firebase);
     else if(action==="parent.link.requests.list")result=await listParentChildLinkRequests(actor);
