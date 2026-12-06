@@ -351,7 +351,7 @@ onAuthStateChanged(auth,async user=>{
        if($("attendanceAnalyticsPanel"))$("attendanceAnalyticsPanel").hidden=true;
        if($("attendanceCorrectionRequestPanel"))$("attendanceCorrectionRequestPanel").hidden=offlineMode;
       $("approveAttendance").hidden=true;
-      notice(offlineMode?"OFFLINE — using today's previously prepared attendance workspace. Changes will sync when internet returns.":(isStaff?"Staff":"Teacher")+" account verified. Loading students in your assigned classes…");
+      notice(offlineMode?"OFFLINE — prepared attendance workspace active. Reconnect and sign in online to synchronise saved drafts.":(isStaff?"Staff":"Teacher")+" account verified. Loading students in your assigned classes…");
     }else{
       const s=await withTimeout(getDoc(doc(db,"schools",user.uid)),15000,"Firebase school-record check timed out. Check your connection and try signing in again.");
       const school=s.exists()?s.data():null;
@@ -386,7 +386,7 @@ onAuthStateChanged(auth,async user=>{
     }
     await restoreOfflineAttendanceDraft().catch(e=>{$("offlineAttendanceStatus").textContent=e.message;});
     if(currentRole==="administrator"){await loadTeachers().catch(()=>{});await loadStaff().catch(()=>{});await loadPendingAttendance().catch(e=>{$("pendingAttendanceTable").innerHTML="<tr><td colspan=\"5\" class=\"empty\">Could not load pending attendance: "+esc(e.message)+"</td></tr>";});await loadOverview().catch(e=>{$("overviewNote").textContent=e.message;});await loadAdminLeaveRequests().catch(e=>notice("Staff leave requests could not load: "+e.message,true));notice("CONNECTED — Administrator verified. You can review and approve teacher-submitted attendance.");}
-    else {notice(offlineMode?"OFFLINE — "+(currentRole==="staff"?"Staff":"Teacher")+" workspace ready. Attendance drafts will sync after reconnecting.":"CONNECTED — "+(currentRole==="staff"?"Staff":"Teacher")+" verified. Attendance and student registration are limited to your assigned classes.");showPage("attendance");}
+    else {notice(offlineMode?"OFFLINE — "+(currentRole==="staff"?"Staff":"Teacher")+" workspace ready. Reconnect and sign in online to synchronise saved attendance drafts.":"CONNECTED — "+(currentRole==="staff"?"Staff":"Teacher")+" verified. Attendance and student registration are limited to your assigned classes.");showPage("attendance");}
   }catch(err){
     notice("Secure workspace error: "+(err&&err.message?err.message:"An unexpected verification error occurred."),true);
   }
