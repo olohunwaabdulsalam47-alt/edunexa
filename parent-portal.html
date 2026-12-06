@@ -29,5 +29,5 @@ $("addChildRequestForm").addEventListener("submit",async e=>{
  catch(error){$("childRequestStatus").textContent=error.message;}
  finally{button.disabled=false;}
 });
-$("logout").addEventListener("click",async()=>{await signOut(auth);$("dashboard").style.display="none";$("login").hidden=false});
+$("logout").addEventListener("click",async()=>{const button=$("logout");button.disabled=true;try{await signOut(auth);}catch(error){$("loginStatus").textContent="Sign-out could not be confirmed. Please try again.";return;}finally{button.disabled=false;} $("dashboard").style.display="none";$("login").hidden=false;$("welcome").textContent="";$("children").replaceChildren();$("loginForm").reset();$("childRequestStatus").textContent="";$("addChildRequestForm").reset();$("loginStatus").textContent="You have signed out securely.";});
 </script><script src="./edunexa-global.js" defer></script></body></html>
