@@ -348,33 +348,33 @@ async function studentPortalData(actor){
   const studentSnap=await actor.db.doc("students/"+actor.studentRecordId).get(),student=studentSnap.data();
   const [school,resultsSnap,noticeSnap]=await Promise.all([
     schoolIdentity(actor.db,actor.schoolId),
-    actor.db.collection("academicResults").where("schoolId","==",actor.schoolId).limit(500).get(),
-    actor.db.collection("portalNotifications").where("schoolId","==",actor.schoolId).limit(500).get()
+    actor.db.collection("academicResults").where("studentRecordId","==",actor.studentRecordId).limit(500).get(),
+    actor.db.collection("portalNotifications").where("studentRecordId","==",actor.studentRecordId).limit(500).get()
   ]);
-  return {school,results:resultsSnap.docs.map(d=>({id:d.id,...d.data(),createdAt:nowIso(d.data().createdAt)})).filter(x=>x.studentRecordId===actor.studentRecordId&&x.status==="published"),
-    notifications:noticeSnap.docs.map(d=>({id:d.id,...d.data(),createdAt:nowIso(d.data().createdAt)})).filter(x=>x.studentRecordId===actor.studentRecordId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
+  return {school,results:resultsSnap.docs.map(d=>({id:d.id,...d.data(),createdAt:nowIso(d.data().createdAt)})).filter(x=>x.schoolId===actor.schoolId&&x.studentRecordId===actor.studentRecordId&&x.status==="published"),
+    notifications:noticeSnap.docs.map(d=>({id:d.id,...d.data(),createdAt:nowIso(d.data().createdAt)})).filter(x=>x.schoolId===actor.schoolId&&x.studentRecordId===actor.studentRecordId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
     student:{name:student.name||"",studentId:student.studentId||"",className:student.className||""}};
 }
 async function parentDashboard(actor){
   const ids=Array.isArray(actor.parent.linkedStudents)?actor.parent.linkedStudents:[];
   if(!ids.length) return {school:await schoolIdentity(actor.db,actor.schoolId),parent:{name:actor.parent.name,email:actor.parent.email},children:[]};
   const children=[];
+  const sessions=await actor.db.collection("attendanceSessions").where("schoolId","==",actor.schoolId).where("state","==","approved").limit(500).get();
   for(const id of ids.slice(0,10)){
     const snap=await actor.db.doc("students/"+id).get();
     if(!snap.exists||snap.data().schoolId!==actor.schoolId||snap.data().status!=="active") continue;
-    const s=snap.data(),sessions=await actor.db.collection("attendanceSessions").where("schoolId","==",actor.schoolId).where("state","==","approved").limit(500).get();
-    const attendance=[];
+    const s=snap.data(),attendance=[];
     for(const doc of sessions.docs)for(const entry of (doc.data().entries||[]))if(entry.studentRecordId===id)attendance.push({
       date:doc.data().date||"",status:entry.status||"",arrivalTime:entry.arrivalTime||"",departureTime:entry.departureTime||"",
       academicSession:doc.data().academicSession||s.academicSession||""});
     attendance.sort((a,b)=>b.date.localeCompare(a.date));
     const [results,notices]=await Promise.all([
-      actor.db.collection("academicResults").where("schoolId","==",actor.schoolId).limit(500).get(),
-      actor.db.collection("portalNotifications").where("schoolId","==",actor.schoolId).limit(500).get()
+      actor.db.collection("academicResults").where("studentRecordId","==",id).limit(500).get(),
+      actor.db.collection("portalNotifications").where("studentRecordId","==",id).limit(500).get()
     ]);
     children.push({student:{name:s.name||"",studentId:s.studentId||"",className:s.className||""},
-      attendance:attendance.slice(0,200),results:results.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.studentRecordId===id&&x.status==="published"),
-      notifications:notices.docs.map(d=>({id:d.id,...d.data(),createdAt:nowIso(d.data().createdAt)})).filter(x=>x.studentRecordId===id).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))});
+      attendance:attendance.slice(0,200),results:results.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.schoolId===actor.schoolId&&x.studentRecordId===id&&x.status==="published"),
+      notifications:notices.docs.map(d=>({id:d.id,...d.data(),createdAt:nowIso(d.data().createdAt)})).filter(x=>x.schoolId===actor.schoolId&&x.studentRecordId===id).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))});
   }
   return {school:await schoolIdentity(actor.db,actor.schoolId),parent:{name:actor.parent.name,email:actor.parent.email},children};
 }
