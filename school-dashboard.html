@@ -622,11 +622,11 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 
 <!-- STAFF MANAGEMENT -->
 <section class="pages" id="staff">
-  <div class="page-intro"><h1>Teachers & Other Staff</h1></div>
+  <div class="page-intro"><h1>Other Staff</h1><p>Register and manage non-teaching school staff here. Teachers have their own separate registration section.</p></div>
   <div class="panel"><div class="panel-heading"><h3>Create Staff Account</h3></div>
     <form id="staffForm" class="form-grid">
       <div class="field"><label for="staffNameInput">Full name</label><input id="staffNameInput" required maxlength="120"></div>
-      <div class="field"><label for="staffCategoryInput">Staff category</label><select id="staffCategoryInput"><option>TEACHER</option><option>Accountant / Bursar</option><option>Secretary</option><option>Librarian</option><option>Security Officer</option><option>Cleaner</option><option>Driver</option><option>Cook</option><option>Receptionist</option><option>Nurse</option><option>Storekeeper</option><option>Electrician</option><option>Plumber</option><option>Gardener</option><option>Other</option></select></div>
+      <div class="field"><label for="staffCategoryInput">Staff category</label><select id="staffCategoryInput"><option>Accountant / Bursar</option><option>Secretary</option><option>Librarian</option><option>Security Officer</option><option>Cleaner</option><option>Driver</option><option>Cook</option><option>Receptionist</option><option>Nurse</option><option>Storekeeper</option><option>Electrician</option><option>Plumber</option><option>Gardener</option><option>Other</option></select></div>
       <div class="field"><label for="staffJobTitleInput">Job title</label><input id="staffJobTitleInput" maxlength="100"></div>
       <div class="field"><label for="staffPhoneInput">Phone</label><input id="staffPhoneInput" maxlength="30"></div>
       <div class="field"><label for="staffQualificationInput">Qualification</label><input id="staffQualificationInput" maxlength="160"></div>
@@ -655,8 +655,10 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 </section>
 
 <!-- TEACHER PROFILE -->
+<section class="pages" id="profileOfflinePrep" hidden></section>
 <section class="pages" id="profile">
   <div class="page-intro"><h1>My Profile</h1><p>Keep your personal details and profile photograph up to date.</p></div>
+  <div class="panel" id="teacherOfflineSignInPanel"><div class="panel-heading"><h3>My Offline Sign-in</h3><span class="pill">This device only</span></div><p class="help">Prepare offline access yourself while connected to the internet. EDUNEXA securely saves your assigned-class roster on this phone/browser. Your 10-digit PIN works here for 7 days; keep it private.</p><button class="btn gold" id="prepareOwnOfflineSignIn" type="button">Prepare My Offline Sign-in</button><p class="help" id="ownOfflineSignInStatus" role="status" aria-live="polite"></p></div>
   <div class="panel"><div class="panel-heading"><h3>My Photograph</h3><span class="pill">Your account only</span></div>
     <div class="form-grid"><div class="field"><div id="teacherProfilePhotoPreview" class="photo-preview-box"><span>👤</span><strong>No photograph uploaded</strong></div><label for="teacherProfilePhotoFile">Choose photograph (JPG, PNG or WebP; max 5MB)</label><input id="teacherProfilePhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button class="btn light" id="uploadTeacherOwnPhoto" type="button">Upload / Change Photograph</button></div></div>
   </div>
@@ -736,7 +738,7 @@ window.__edunexaDashboardWatchdog = window.setTimeout(function () {
 </main>
 </div>
 
-<script type="module" src="./school-dashboard.js?v=20261206-offline1"></script>
+<script type="module" src="./school-dashboard.js?v=20261206-offline2"></script>
 <script src="./app-install.js" defer></script>
   <script src="./edunexa-global.js" defer></script>
 </body>
