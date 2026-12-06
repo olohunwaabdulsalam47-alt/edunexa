@@ -10,7 +10,7 @@ async function findPreparedTeacher(teacherId){
  try{return await new Promise((resolve,reject)=>{if(!db.objectStoreNames.contains("workspace")){resolve(null);return;}const tx=db.transaction("workspace","readonly"),req=tx.objectStore("workspace").getAll();req.onsuccess=()=>resolve((req.result||[]).find(x=>x.preparedOffline===true&&String(x.teacherId||x.staffId||"").toUpperCase()===teacherId.toUpperCase()&&Number(x.expiresAt)>Date.now())||null);req.onerror=()=>reject(req.error);});}finally{db.close();}
 }
 async function verifyOfflineTeacher(teacherId,pin){
- if(!/^[A-Z0-9-]{4,40}$/i.test(teacherId)||!/^[0-9]{8}$/.test(pin))return false;
+ if(!/^[A-Z0-9-]{4,40}$/i.test(teacherId)||!/^[0-9]{10}$/.test(pin))return false;
  const workspace=await findPreparedTeacher(teacherId);
  if(!workspace||workspace.role!=="teacher"||!workspace.offlinePin)return false;
  const salt=new Uint8Array(workspace.offlinePin.salt||[]),expected=new Uint8Array(workspace.offlinePin.hash||[]);
@@ -33,7 +33,7 @@ function chooseRole(next){
  idInput.type=combined?"text":"email";
  idInput.placeholder=combined?"Enter your school-issued Teacher ID or Staff ID":"Enter your registered administrator email";
  document.getElementById("roleDescription").textContent=combined?"Teachers and all other school staff use this single sign-in option. Enter your own school-issued ID and password; EDUNEXA will identify your account and open the correct authorised workspace.":"Administrator access is for the authorised person managing the school's EDUNEXA account.";
- document.querySelector(".security-notice").textContent=combined?"Online: use your school-issued ID and password. Offline: teachers can use an 8-digit Offline PIN only after the Administrator prepares this same device. Staff offline PIN access is not enabled.":"Sign in with the administrator email and password used when your school was registered.";
+ document.querySelector(".security-notice").textContent=combined?"Online: use your school-issued ID and password. Offline: teachers can use an 10-digit Offline PIN only after the Administrator prepares this same device. Staff offline PIN access is not enabled.":"Sign in with the administrator email and password used when your school was registered.";
  clearStatus();
 }
 document.querySelectorAll(".role-option").forEach(b=>b.addEventListener("click",()=>chooseRole(b.dataset.role)));
@@ -43,7 +43,7 @@ form.addEventListener("submit",async e=>{
  if(!raw||!password){showStatus("Enter your login ID and password.","error");return;}
  submitButton.disabled=true;submitButton.textContent="SIGNING IN...";
  try{
-  if(role==="teacher_staff"&&accountRole==="teacher"&&!navigator.onLine){if(await verifyOfflineTeacher(raw,password))return;throw new Error("Offline sign-in failed. Check the Teacher ID and 8-digit offline PIN, or ask the Administrator to prepare this device.");}
+  if(role==="teacher_staff"&&accountRole==="teacher"&&!navigator.onLine){if(await verifyOfflineTeacher(raw,password))return;throw new Error("Offline sign-in failed. Check the Teacher ID and 10-digit offline PIN, or ask the Administrator to prepare this device.");}
   const loginEmail=accountRole==="teacher"?raw.toLowerCase()+"@teachers.edunexa.invalid":accountRole==="staff"?raw.toLowerCase()+"@staff.edunexa.invalid":raw.toLowerCase();
   const cred=await signInWithEmailAndPassword(auth,loginEmail,password),u=cred.user;
   if(accountRole==="teacher"||accountRole==="staff"){
