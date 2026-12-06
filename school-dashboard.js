@@ -10,10 +10,14 @@ function withTimeout(promise,ms,message){let timer;return Promise.race([promise,
 let currentUser=null,students=[],currentSessionId="",currentRole="administrator",teacherClasses=[];
 function notice(m,error=false){const b=$("connectionNotice");b.textContent=m;b.className="notice"+(error?" error":"");}
 async function api(action,payload={}){if(!currentUser)throw new Error("Your session expired. Sign in again.");const token=await currentUser.getIdToken();const r=await fetch("/api/edunexa-workflows",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action,...payload})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok){const error=new Error(d.error||"The request failed.");error.details=d.details;throw error;}return d.result;}
-function openAttendanceOutbox(){return new Promise((resolve,reject)=>{if(!("indexedDB" in window)){reject(new Error("This browser does not support secure offline attendance storage."));return;}const request=indexedDB.open("edunexa-attendance-outbox",1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("pending"))request.result.createObjectStore("pending",{keyPath:"id"});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error("Offline attendance storage could not open."));});}
+function openAttendanceOutbox(){return new Promise((resolve,reject)=>{if(!("indexedDB" in window)){reject(new Error("This browser does not support offline attendance storage."));return;}const request=indexedDB.open("edunexa-attendance-outbox",2);request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains("pending"))db.createObjectStore("pending",{keyPath:"id"});if(!db.objectStoreNames.contains("workspace"))db.createObjectStore("workspace",{keyPath:"uid"});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error("Offline attendance storage could not open."));});}
 async function attendanceOutboxAll(){const db=await openAttendanceOutbox();return new Promise((resolve,reject)=>{const tx=db.transaction("pending","readonly"),req=tx.objectStore("pending").getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error);tx.oncomplete=()=>db.close();});}
 async function attendanceOutboxPut(record){const db=await openAttendanceOutbox();return new Promise((resolve,reject)=>{const tx=db.transaction("pending","readwrite");tx.objectStore("pending").put(record);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error||new Error("Offline attendance could not be saved."));};});}
 async function attendanceOutboxDelete(id){const db=await openAttendanceOutbox();return new Promise((resolve,reject)=>{const tx=db.transaction("pending","readwrite");tx.objectStore("pending").delete(id);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};});}
+async function attendanceWorkspaceGet(uid){const db=await openAttendanceOutbox();return new Promise((resolve,reject)=>{const tx=db.transaction("workspace","readonly"),req=tx.objectStore("workspace").get(uid);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);tx.oncomplete=()=>db.close();});}
+async function attendanceWorkspacePut(record){const db=await openAttendanceOutbox();return new Promise((resolve,reject)=>{const tx=db.transaction("workspace","readwrite");tx.objectStore("workspace").put(record);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error||new Error("Offline attendance workspace could not be saved."));};});}
+function lagosDateString(date=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Lagos",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);}
+function offlineWorkspaceValid(snapshot,uid){return !!snapshot&&snapshot.uid===uid&&["teacher","staff"].includes(snapshot.role)&&Array.isArray(snapshot.assignedClasses)&&Array.isArray(snapshot.students)&&snapshot.localDate===lagosDateString()&&Number(snapshot.expiresAt)>Date.now()&&snapshot.students.length<=1000;}
 let offlineAttendanceOperationId="";
 async function refreshOfflineAttendanceStatus(){try{const rows=(await attendanceOutboxAll()).filter(x=>x.uid===currentUser?.uid);const pending=rows.filter(x=>x.state==="pending").length,synced=rows.filter(x=>x.state==="synced").length;$("offlineAttendanceStatus").textContent=pending?pending+" offline attendance draft(s) waiting for internet synchronisation.":synced?"An offline attendance draft has synchronised. Review it, then tap Submit Session.":"Offline attendance storage is ready. Drafts are kept on this device until synchronised and submitted.";}catch(e){$("offlineAttendanceStatus").textContent=e.message;}}
 async function queueOfflineAttendance(payload){const rows=(await attendanceOutboxAll()).filter(x=>x.uid===currentUser?.uid);if(rows.length)throw new Error("You already have an offline attendance draft. Reconnect and synchronise it before creating another.");const record={id:payload.operationId,uid:currentUser.uid,payload,state:"pending",queuedAt:new Date().toISOString()};await attendanceOutboxPut(record);offlineAttendanceOperationId=record.id;await refreshOfflineAttendanceStatus();}
@@ -283,7 +287,14 @@ onAuthStateChanged(auth,async user=>{
   loadSchoolIdentity().catch(()=>{});
   notice("Checking your secure EDUNEXA account…");
   try{
-    const token=await user.getIdTokenResult(true);
+    let token=null,offlineWorkspace=null,offlineMode=false;
+    try{token=await user.getIdTokenResult(true);}
+    catch(refreshError){
+      offlineWorkspace=await attendanceWorkspaceGet(user.uid).catch(()=>null);
+      if(!offlineWorkspaceValid(offlineWorkspace,user.uid))throw new Error("Internet is unavailable and this device has no valid attendance workspace from today's online sign-in. Connect once to sign in and prepare offline attendance.");
+      offlineMode=true;
+      token={claims:{edunexaRole:offlineWorkspace.role,assignedClasses:offlineWorkspace.assignedClasses,teacherName:offlineWorkspace.displayName,staffName:offlineWorkspace.displayName,teacherId:offlineWorkspace.staffId,staffId:offlineWorkspace.staffId}};
+    }
     const isTeacher=token.claims.edunexaRole==="teacher";
     const isStaff=token.claims.edunexaRole==="staff";
     currentRole=isTeacher?"teacher":isStaff?"staff":"administrator";
@@ -296,7 +307,8 @@ onAuthStateChanged(auth,async user=>{
        $("attendanceConnectionStatCard").hidden=true;
        $("adminDashboardStats").hidden=true;
       teacherClasses=Array.isArray(token.claims.assignedClasses)?token.claims.assignedClasses:[];
-      if(isStaff){const sp=await api("staff.profile.get");teacherClasses=Array.isArray(sp.assignedClasses)?sp.assignedClasses:[];}
+      if(isStaff&&!offlineMode){const sp=await api("staff.profile.get");teacherClasses=Array.isArray(sp.assignedClasses)?sp.assignedClasses:[];}
+      if(offlineMode)teacherClasses=offlineWorkspace.assignedClasses;
       document.querySelector(".profile-info strong").textContent=(isStaff?token.claims.staffName:token.claims.teacherName)||user.displayName||(isStaff?"Staff":"Teacher");
       document.querySelector(".profile-info small").textContent=(isStaff?token.claims.staffId:token.claims.teacherId)||(isStaff?"Authorized Staff":"Authorized Teacher");
       document.querySelector(".avatar").textContent=isStaff?"S":"T";
@@ -319,10 +331,10 @@ onAuthStateChanged(auth,async user=>{
       if($("teacherCreatePanel"))$("teacherCreatePanel").hidden=true;
       if($("administratorProfilePanel"))$("administratorProfilePanel").hidden=true;
       document.querySelectorAll("#settings > .panel").forEach(p=>{if(p.id!=="administratorProfilePanel")p.hidden=true;});
-      await loadOwnProfile().catch(e=>{$("teacherProfileStatus").textContent=e.message;});
+      if(!offlineMode)await loadOwnProfile().catch(e=>{$("teacherProfileStatus").textContent=e.message;});
       if($("teacherStaffAttendancePanel"))$("teacherStaffAttendancePanel").hidden=false;
       if($("teacherLeavePanel"))$("teacherLeavePanel").hidden=false;
-      await loadTeacherLeaveRequests().catch(e=>{$("teacherLeaveStatus").textContent=e.message;});
+      if(!offlineMode)await loadTeacherLeaveRequests().catch(e=>{$("teacherLeaveStatus").textContent=e.message;});
       if($("dashboardPendingAttendancePanel"))$("dashboardPendingAttendancePanel").hidden=true;
        if($("attendanceEntryPanel"))$("attendanceEntryPanel").hidden=false;
       if($("attendanceApprovalPanel"))$("attendanceApprovalPanel").hidden=true;
@@ -330,7 +342,7 @@ onAuthStateChanged(auth,async user=>{
        if($("attendanceAnalyticsPanel"))$("attendanceAnalyticsPanel").hidden=true;
        if($("attendanceCorrectionRequestPanel"))$("attendanceCorrectionRequestPanel").hidden=false;
       $("approveAttendance").hidden=true;
-      notice((isStaff?"Staff":"Teacher")+" account verified. Loading students in your assigned classes…");
+      notice(offlineMode?"OFFLINE — using today's previously prepared attendance workspace. Changes will sync when internet returns.":(isStaff?"Staff":"Teacher")+" account verified. Loading students in your assigned classes…");
     }else{
       const s=await withTimeout(getDoc(doc(db,"schools",user.uid)),15000,"Firebase school-record check timed out. Check your connection and try signing in again.");
       const school=s.exists()?s.data():null;
@@ -350,10 +362,22 @@ onAuthStateChanged(auth,async user=>{
        if($("attendanceCorrectionRequestPanel"))$("attendanceCorrectionRequestPanel").hidden=true;
       notice("Administrator verified. Loading your school's student records…");
     }
-    await withTimeout(loadStudents(),20000,"Your account is valid, but loading student records timed out. Please refresh and try again.");
+    if(offlineMode){
+      students=offlineWorkspace.students;
+      renderDashboard();renderStudents();renderAttendance();
+      $("offlineAttendanceStatus").textContent="OFFLINE ATTENDANCE READY — cached student list for your assigned classes. This access expires at the end of today (Nigeria time).";
+    }else{
+      await withTimeout(loadStudents(),20000,"Your account is valid, but loading student records timed out. Please refresh and try again.");
+      if(["teacher","staff"].includes(currentRole)){
+        const now=new Date(),localDate=lagosDateString(now),expiresAt=new Date(localDate+"T23:59:59+01:00").getTime();
+        const safeStudents=students.filter(s=>s.status==="active"&&teacherClasses.includes(s.className)).map(s=>({id:s.id,studentId:s.studentId||"",name:s.name||"",className:s.className,status:s.status}));
+        await attendanceWorkspacePut({uid:user.uid,role:currentRole,assignedClasses:teacherClasses,students:safeStudents,displayName:(isStaff?token.claims.staffName:token.claims.teacherName)||user.displayName||"",staffId:(isStaff?token.claims.staffId:token.claims.teacherId)||"",localDate, cachedAt:now.toISOString(),expiresAt});
+        $("offlineAttendanceStatus").textContent="Offline attendance is prepared on this device for your assigned classes. It expires at the end of today (Nigeria time).";
+      }
+    }
     await restoreOfflineAttendanceDraft().catch(e=>{$("offlineAttendanceStatus").textContent=e.message;});
     if(currentRole==="administrator"){await loadTeachers().catch(()=>{});await loadStaff().catch(()=>{});await loadPendingAttendance().catch(e=>{$("pendingAttendanceTable").innerHTML="<tr><td colspan=\"5\" class=\"empty\">Could not load pending attendance: "+esc(e.message)+"</td></tr>";});await loadOverview().catch(e=>{$("overviewNote").textContent=e.message;});await loadAdminLeaveRequests().catch(e=>notice("Staff leave requests could not load: "+e.message,true));notice("CONNECTED — Administrator verified. You can review and approve teacher-submitted attendance.");}
-    else {notice("CONNECTED — "+(currentRole==="staff"?"Staff":"Teacher")+" verified. Attendance and student registration are limited to your assigned classes.");showPage("attendance");}
+    else {notice(offlineMode?"OFFLINE — "+(currentRole==="staff"?"Staff":"Teacher")+" workspace ready. Attendance drafts will sync after reconnecting.":"CONNECTED — "+(currentRole==="staff"?"Staff":"Teacher")+" verified. Attendance and student registration are limited to your assigned classes.");showPage("attendance");}
   }catch(err){
     notice("Secure workspace error: "+(err&&err.message?err.message:"An unexpected verification error occurred."),true);
   }
