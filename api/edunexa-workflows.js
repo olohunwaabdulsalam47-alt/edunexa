@@ -931,6 +931,10 @@ async function updateTeacherProfileByAdmin(actor,schoolId,body,app) {
   const employmentDate=validateDate(body.employmentDate,"Employment date"),employmentType=cleanString(body.employmentType,40)||before.employmentType||"Full-time",duties=cleanString(body.duties,1000);
   const assignedClasses=Array.isArray(body.assignedClasses)?[...new Set(body.assignedClasses.map(v=>cleanString(v,80)).filter(Boolean))].slice(0,30):(before.assignedClasses||[]);
   const assignedSubjects=Array.isArray(body.assignedSubjects)?[...new Set(body.assignedSubjects.map(v=>cleanString(v,80)).filter(Boolean))].slice(0,50):(before.assignedSubjects||[]);
+  if(!assignedClasses.length) fail(400,"Assign at least one class to this teacher.");
+  const classStudents=await actor.db.collection("students").where("schoolId","==",schoolId).limit(500).get();
+  const knownClasses=new Set(classStudents.docs.map(d=>cleanString(d.data().className,80)).filter(Boolean));
+  if(assignedClasses.some(c=>!knownClasses.has(c))) fail(400,"Every assigned teacher class must already exist in this school.");
   const active=body.active===undefined?before.active===true:body.active===true;
   const user=await app.auth().getUser(targetUid);
   if(!active){
@@ -972,8 +976,8 @@ async function updateOwnProfile(actor, schoolId, body, app) {
     if(!snap.exists||snap.data().schoolId!==schoolId||snap.data().active!==true) fail(403,"Your account is not active.");
     await ref.update({...updates,name,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
     const user=await app.auth().getUser(actor.uid);await app.auth().updateUser(actor.uid,{displayName:name});
-    if(actor.role==="teacher") await app.auth().setCustomUserClaims(actor.uid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:actor.teacherId,teacherName:name,assignedClasses:actor.assignedClasses});
-    else await app.auth().setCustomUserClaims(actor.uid,{...(user.customClaims||{}),edunexaRole:"staff",schoolId,staffId:actor.staffId,staffName:name,assignedClasses:actor.assignedClasses,assignedSubjects:actor.assignedSubjects});
+    if(actor.role==="teacher") await app.auth().setCustomUserClaims(actor.uid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:actor.teacherId,teacherName:name,assignedClasses:Array.isArray(snap.data().assignedClasses)?snap.data().assignedClasses:[]});
+    else await app.auth().setCustomUserClaims(actor.uid,{...(user.customClaims||{}),edunexaRole:"staff",schoolId,staffId:actor.staffId,staffName:name,assignedClasses:Array.isArray(snap.data().assignedClasses)?snap.data().assignedClasses:[],assignedSubjects:Array.isArray(snap.data().assignedSubjects)?snap.data().assignedSubjects:[]});
   } else fail(403,"This account cannot edit a school profile.");
   await audit(actor,schoolId,"profile.updated",actor.uid);
   return {saved:true};
@@ -1083,6 +1087,9 @@ async function updateStaff(actor,schoolId,body,app){
   const category=requireText(body.category||old.category||"Other","Staff category",80);
   const assignedClasses=Array.isArray(body.assignedClasses)?[...new Set(body.assignedClasses.map(x=>cleanString(x,80)).filter(Boolean))].slice(0,30):old.assignedClasses||[];
   const assignedSubjects=Array.isArray(body.assignedSubjects)?[...new Set(body.assignedSubjects.map(x=>cleanString(x,80)).filter(Boolean))].slice(0,50):old.assignedSubjects||[];
+  const classStudents=await actor.db.collection("students").where("schoolId","==",schoolId).limit(500).get();
+  const knownClasses=new Set(classStudents.docs.map(d=>cleanString(d.data().className,80)).filter(Boolean));
+  if(assignedClasses.some(c=>!knownClasses.has(c))) fail(400,"Every assigned staff class must already exist in this school.");
   await ref.update({name,category,jobTitle:cleanString(body.jobTitle,100)||category,phone:cleanString(body.phone,30),
     contactEmail:cleanString(body.email,160),qualification:cleanString(body.qualification,160),
     employmentDate:validateDate(body.employmentDate,"Employment date"),employmentType:cleanString(body.employmentType,40)||"Full-time",
