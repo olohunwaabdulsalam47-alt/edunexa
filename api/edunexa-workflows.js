@@ -931,14 +931,20 @@ async function updateTeacherProfileByAdmin(actor,schoolId,body,app) {
   const employmentDate=validateDate(body.employmentDate,"Employment date"),employmentType=cleanString(body.employmentType,40)||before.employmentType||"Full-time",duties=cleanString(body.duties,1000);
   const assignedClasses=Array.isArray(body.assignedClasses)?[...new Set(body.assignedClasses.map(v=>cleanString(v,80)).filter(Boolean))].slice(0,30):(before.assignedClasses||[]);
   const assignedSubjects=Array.isArray(body.assignedSubjects)?[...new Set(body.assignedSubjects.map(v=>cleanString(v,80)).filter(Boolean))].slice(0,50):(before.assignedSubjects||[]);
-  await ref.update({name,phone,address,qualification,employmentDate,employmentType,duties,assignedClasses,assignedSubjects,updatedAt:admin.firestore.FieldValue.serverTimestamp(),profileUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
+  const active=body.active===undefined?before.active===true:body.active===true;
   const user=await app.auth().getUser(targetUid);
+  if(!active){
+    await ref.update({active:false,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
+    await app.auth().updateUser(targetUid,{disabled:true});
+  }else{
+    await app.auth().updateUser(targetUid,{disabled:false});
+  }
+  await ref.update({name,phone,address,qualification,employmentDate,employmentType,duties,assignedClasses,assignedSubjects,active,updatedAt:admin.firestore.FieldValue.serverTimestamp(),profileUpdatedAt:admin.firestore.FieldValue.serverTimestamp()});
   await app.auth().updateUser(targetUid,{displayName:name});
   await app.auth().setCustomUserClaims(targetUid,{...(user.customClaims||{}),edunexaRole:"teacher",schoolId,teacherId:before.teacherId,teacherName:name,assignedClasses,assignedSubjects});
-  await audit(actor,schoolId,"teacher.profile_updated",targetUid);
-  return {saved:true,name};
+  await audit(actor,schoolId,active?"teacher.profile_updated":"teacher.account_deactivated",targetUid);
+  return {saved:true,name,active};
 }
-
 async function getOwnProfile(actor, schoolId) {
   let data={}, photoPath="";
   if (actor.role === "administrator") {
