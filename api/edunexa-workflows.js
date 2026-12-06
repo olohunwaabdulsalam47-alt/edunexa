@@ -70,7 +70,8 @@ async function authenticate(req, app) {
     const schoolSnap = await db.doc("schools/" + schoolId).get();
     if (!schoolSnap.exists || schoolSnap.data().status !== "approved") fail(403, "This school is not currently available.");
     return { uid: decoded.uid, email: "", role: "student", platformAdmin: false,
-      schoolId, studentRecordId, studentId: student.studentId, db };
+      schoolId, studentRecordId, studentId: student.studentId,
+      studentPinVersion: decoded.studentPinVersion, db };
   }
   if (decoded.edunexaRole === "teacher") {
     const teacherSnap = await db.doc("teachers/" + decoded.uid).get();
@@ -1262,17 +1263,21 @@ async function studentPortalLogin(body, app, req) {
 async function issueStudentPortalPin(actor, schoolId, body) {
   if (actor.role !== "administrator" && !actor.platformAdmin) fail(403, "Only the school administrator can issue or reset student PINs.");
   const id = requireText(body.studentRecordId, "Student record ID", 128);
-  const ref = actor.db.doc("students/" + id), snap = await ref.get();
-  if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
-  const student = snap.data();
-  if (student.status !== "active") fail(409, "Only active students can receive a Student Connect PIN.");
+  const ref = actor.db.doc("students/" + id);
   const temporaryPin = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-  const pinVersion = Math.max(0, Number(student.studentAccess?.pinVersion) || 0, Number(student.studentAccess?.passwordVersion) || 0) + 1;
   const pinSalt = crypto.randomBytes(16).toString("hex");
   const pinHash = crypto.scryptSync(temporaryPin, pinSalt, 64).toString("hex");
-  await ref.update({
-    studentAccess: { pinHash, pinSalt, pinVersion, mustChangePin: true, issuedAt: admin.firestore.FieldValue.serverTimestamp(), issuedBy: actor.uid },
-    updatedAt: admin.firestore.FieldValue.serverTimestamp()
+  let student;
+  await actor.db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || snap.data().schoolId !== schoolId) fail(404, "Student not found in this school.");
+    student = snap.data();
+    if (student.status !== "active") fail(409, "Only active students can receive a Student Connect PIN.");
+    const pinVersion = Math.max(0, Number(student.studentAccess?.pinVersion) || 0, Number(student.studentAccess?.passwordVersion) || 0) + 1;
+    tx.update(ref, {
+      studentAccess: { pinHash, pinSalt, pinVersion, mustChangePin: true, issuedAt: admin.firestore.FieldValue.serverTimestamp(), issuedBy: actor.uid },
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
   });
   await audit(actor, schoolId, "student.portal_pin_issued", id);
   return { studentId: student.studentId || "", name: student.name || "", temporaryPin,
@@ -1282,16 +1287,24 @@ async function changeStudentPortalPin(actor, schoolId, body) {
   if (actor.role !== "student" || actor.schoolId !== schoolId || !actor.studentRecordId) fail(403, "Student access is required.");
   const newPin = requireText(body.newPin, "New PIN", 6);
   if (!/^\d{6}$/.test(newPin)) fail(400, "Choose a six-digit PIN.");
-  const ref = actor.db.doc("students/" + actor.studentRecordId), snap = await ref.get();
-  if (!snap.exists || snap.data().schoolId !== schoolId || snap.data().status !== "active") fail(403, "This student account is not active.");
-  const student = snap.data(), access = student.studentAccess || {};
-  if (access.mustChangePin !== true) fail(409, "A PIN change is not currently required.");
-  const candidate = crypto.scryptSync(newPin, access.pinSalt, 64), currentHash = Buffer.from(access.pinHash || "", "hex");
-  if (currentHash.length === candidate.length && crypto.timingSafeEqual(candidate, currentHash)) fail(400, "Choose a PIN different from the temporary PIN.");
+  const ref = actor.db.doc("students/" + actor.studentRecordId);
   const pinSalt = crypto.randomBytes(16).toString("hex");
   const pinHash = crypto.scryptSync(newPin, pinSalt, 64).toString("hex");
-  const pinVersion = Math.max(0, Number(access.pinVersion) || 0) + 1;
-  await ref.update({ studentAccess: { ...access, pinHash, pinSalt, pinVersion, mustChangePin: false, pinChangedAt: admin.firestore.FieldValue.serverTimestamp() }, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+  await actor.db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || snap.data().schoolId !== schoolId || snap.data().status !== "active") fail(403, "This student account is not active.");
+    const student = snap.data(), access = student.studentAccess || {};
+    if (!Number.isInteger(actor.studentPinVersion) || access.pinVersion !== actor.studentPinVersion) {
+      fail(409, "Your temporary PIN has been reset. Sign in again using the latest PIN.");
+    }
+    if (access.mustChangePin !== true) fail(409, "A PIN change is not currently required.");
+    const candidate = crypto.scryptSync(newPin, access.pinSalt, 64), currentHash = Buffer.from(access.pinHash || "", "hex");
+    if (currentHash.length !== candidate.length || !crypto.timingSafeEqual(candidate, currentHash)) {
+      fail(400, "Choose a PIN different from the temporary PIN.");
+    }
+    const pinVersion = access.pinVersion + 1;
+    tx.update(ref, { studentAccess: { ...access, pinHash, pinSalt, pinVersion, mustChangePin: false, pinChangedAt: admin.firestore.FieldValue.serverTimestamp() }, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+  });
   await actor.db.collection("platformActivity").add({ actorUid: actor.uid, actorEmail: "", actorType: "student", schoolId, action: "student.portal_pin_changed", targetId: actor.studentRecordId, outcome: "success", source: "edunexa-workflows-api", createdAt: admin.firestore.FieldValue.serverTimestamp() });
   return { changed: true, note: "Your PIN has been changed. Sign in again with your new PIN." };
 }
