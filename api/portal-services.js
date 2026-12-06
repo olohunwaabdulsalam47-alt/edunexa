@@ -181,12 +181,13 @@ async function setParentAccountStatus(actor,body,firebase){
   if(claims.edunexaRole!=="parent"||claims.schoolId!==actor.schoolId)
     fail(403,"Only a Parent Connect account belonging to this school can be changed.");
   const ref=actor.db.doc("parents/"+user.uid);
+  if(body.active) await firebase.auth().updateUser(user.uid,{disabled:false});
   await actor.db.runTransaction(async tx=>{
     const snap=await tx.get(ref),parent=snap.exists?snap.data():null;
     if(!parent||parent.schoolId!==actor.schoolId)fail(404,"Parent record not found in this school.");
     tx.update(ref,{status:body.active?"active":"inactive",updatedAt:admin.firestore.FieldValue.serverTimestamp(),statusUpdatedAt:admin.firestore.FieldValue.serverTimestamp(),statusUpdatedBy:actor.uid});
   });
-  await firebase.auth().updateUser(user.uid,{disabled:!body.active});
+  if(!body.active) await firebase.auth().updateUser(user.uid,{disabled:true});
   await actor.db.collection("platformActivity").add({schoolId:actor.schoolId,actorUid:actor.uid,actorType:"administrator",
     action:body.active?"parent.account.reactivated":"parent.account.deactivated",targetId:user.uid,
     details:{parentEmail:email},createdAt:admin.firestore.FieldValue.serverTimestamp(),source:"portal-services-api"});
