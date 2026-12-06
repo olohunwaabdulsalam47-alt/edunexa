@@ -565,13 +565,23 @@ async function changeStudentStatus(actor, schoolId, body) {
   const id=requireText(body.studentRecordId,"Student record ID",128);
   const status=cleanString(body.status,24).toLowerCase();
   if(!STUDENT_STATUSES.has(status)) fail(400,"Unsupported student status.");
-  const ref=actor.db.doc("students/"+id), snap=await ref.get();
-  if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Student not found in this school.");
-  const before=snap.data(), reason=cleanString(body.reason,500);
+  const ref=actor.db.doc("students/"+id), reason=cleanString(body.reason,500);
   if(!reason) fail(400,"A reason is required when changing a student status.");
-  if((before.status||"active")===status) fail(409,"The student already has this status.");
-  await ref.update({status,updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedBy:actor.uid});
-  await writeStudentHistory(actor,schoolId,id,"status_changed",{status:before.status||"active"},{status},reason||"Status changed by administrator");
+  let beforeStatus="";
+  await actor.db.runTransaction(async tx=>{
+    const snap=await tx.get(ref);
+    if(!snap.exists||snap.data().schoolId!==schoolId) fail(404,"Student not found in this school.");
+    const student=snap.data();
+    beforeStatus=student.status||"active";
+    if(beforeStatus===status) fail(409,"The student already has this status.");
+    const updates={status,updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedBy:actor.uid};
+    const access=student.studentAccess;
+    if(access&&typeof access==="object"&&!Array.isArray(access)){
+      updates.studentAccess={...access,pinVersion:Math.max(0,Number(access.pinVersion)||0)+1};
+    }
+    tx.update(ref,updates);
+  });
+  await writeStudentHistory(actor,schoolId,id,"status_changed",{status:beforeStatus},{status},reason);
   await audit(actor,schoolId,"student.status_changed",id);
   return {id,status};
 }
