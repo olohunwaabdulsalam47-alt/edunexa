@@ -172,7 +172,7 @@ async function inspectParentAccount(actor,body,firebase){
 
 async function setParentAccountStatus(actor,body,firebase){
   const email=clean(body.parentEmail,160).toLowerCase();
-  if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||typeof body.active!=="boolean")
+  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof body.active!=="boolean")
     fail(400,"A valid parent email and account status are required.");
   let user;
   try{user=await firebase.auth().getUserByEmail(email);}
