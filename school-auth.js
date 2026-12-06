@@ -33,7 +33,7 @@ function chooseRole(next){
  idInput.type=combined?"text":"email";
  idInput.placeholder=combined?"Enter your school-issued Teacher ID or Staff ID":"Enter your registered administrator email";
  document.getElementById("roleDescription").textContent=combined?"Teachers and all other school staff use this single sign-in option. Enter your own school-issued ID and password; EDUNEXA will identify your account and open the correct authorised workspace.":"Administrator access is for the authorised person managing the school's EDUNEXA account.";
- document.querySelector(".security-notice").textContent=combined?"Use your school-issued Teacher ID or Staff ID and password. Your account type and permissions are identified automatically. Contact your school administrator if you need a password reset.":"Sign in with the administrator email and password used when your school was registered.";
+ document.querySelector(".security-notice").textContent=combined?"Online: use your school-issued ID and password. Offline: teachers can use an 8-digit Offline PIN only after the Administrator prepares this same device. Staff offline PIN access is not enabled.":"Sign in with the administrator email and password used when your school was registered.";
  clearStatus();
 }
 document.querySelectorAll(".role-option").forEach(b=>b.addEventListener("click",()=>chooseRole(b.dataset.role)));
