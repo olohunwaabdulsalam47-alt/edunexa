@@ -16,6 +16,7 @@
 import admin from "firebase-admin";
 import { v2 as cloudinary } from "cloudinary";
 import crypto from "node:crypto";
+import net from "node:net";
 
 const PROJECT_ID = "edunexa-35d82";
 const PLATFORM_ADMIN_UID = "Dh3c7nXrmlVrZ9livLIgHNIGHYq2";
@@ -1166,28 +1167,54 @@ async function saveDashboardPreferences(actor, schoolId, body) {
   return { academicSession, dateFormat, timezone, attendanceStartTime, attendanceClosingTime, attendanceLateGraceMinutes, saved: true };
 }
 
-async function enforceStudentLoginRateLimit(db, body) {
-  const identity = cleanString(body.studentId, 80).toUpperCase();
-  const key = crypto.createHash("sha256").update(identity).digest("hex");
-  const ref = db.doc("studentPortalRateLimits/" + key);
-  const now = Date.now(), windowMs = 15 * 60 * 1000, maxAttempts = 8;
+function getTrustedClientIp(req) {
+  const raw = req?.headers?.["x-vercel-forwarded-for"] || req?.headers?.["x-forwarded-for"];
+  const header = Array.isArray(raw) ? raw[0] : raw;
+  const candidate = String(header || "").split(",")[0].trim();
+  if (!net.isIP(candidate)) fail(503, "Student sign-in is temporarily unavailable. Please try again shortly.");
+  return candidate;
+}
+function loginRateLimitCount(snapshot, now, windowMs) {
+  if (!snapshot.exists) return { startedAt: now, count: 0 };
+  const prior = snapshot.data() || {};
+  const startedAt = Number(prior.startedAt) || 0;
+  if (!startedAt || now - startedAt >= windowMs) return { startedAt: now, count: 0 };
+  return { startedAt, count: Math.max(0, Number(prior.count) || 0) };
+}
+async function enforceStudentLoginRateLimit(db, studentId, clientIp) {
+  const studentKey = crypto.createHash("sha256").update("student:" + studentId).digest("hex");
+  const ipKey = crypto.createHash("sha256").update("ip:" + clientIp).digest("hex");
+  const studentRef = db.doc("studentPortalRateLimits/student_" + studentKey);
+  const ipRef = db.doc("studentPortalRateLimits/ip_" + ipKey);
+  const now = Date.now(), windowMs = 15 * 60 * 1000;
+  const maxStudentIpAttempts = 8, maxIpAttempts = 60;
   await db.runTransaction(async tx => {
-    const snap = await tx.get(ref), prior = snap.exists ? snap.data() : {};
-    const startedAt = Number(prior.startedAt) || 0;
-    const count = startedAt && now - startedAt < windowMs ? Number(prior.count) || 0 : 0;
-    if (count >= maxAttempts) fail(429, "Too many sign-in attempts. Wait 15 minutes before trying again.");
-    tx.set(ref, { startedAt: count ? startedAt : now, count: count + 1, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    const [studentSnap, ipSnap] = await Promise.all([tx.get(studentRef), tx.get(ipRef)]);
+    const studentState = loginRateLimitCount(studentSnap, now, windowMs);
+    const ipState = loginRateLimitCount(ipSnap, now, windowMs);
+    if (studentState.count >= maxStudentIpAttempts || ipState.count >= maxIpAttempts) {
+      fail(429, "Too many sign-in attempts. Wait 15 minutes before trying again.");
+    }
+    const updatedAt = admin.firestore.FieldValue.serverTimestamp();
+    tx.set(studentRef, { startedAt: studentState.startedAt, count: studentState.count + 1, updatedAt });
+    tx.set(ipRef, { startedAt: ipState.startedAt, count: ipState.count + 1, updatedAt });
   });
 }
-async function releaseStudentLoginAttempt(db, studentId) {
-  const key = crypto.createHash("sha256").update(studentId).digest("hex");
-  const ref = db.doc("studentPortalRateLimits/" + key);
+async function releaseStudentLoginAttempt(db, studentId, clientIp) {
+  const studentKey = crypto.createHash("sha256").update("student:" + studentId).digest("hex");
+  const ipKey = crypto.createHash("sha256").update("ip:" + clientIp).digest("hex");
+  const refs = [
+    db.doc("studentPortalRateLimits/student_" + studentKey),
+    db.doc("studentPortalRateLimits/ip_" + ipKey)
+  ];
   await db.runTransaction(async tx => {
-    const snap = await tx.get(ref);
-    if (!snap.exists) return;
-    const prior = snap.data(), count = Math.max(0, Number(prior.count) || 0);
-    if (count <= 1) tx.delete(ref);
-    else tx.update(ref, { count: count - 1, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+    snapshots.forEach((snap, index) => {
+      if (!snap.exists) return;
+      const prior = snap.data() || {}, count = Math.max(0, Number(prior.count) || 0);
+      if (count <= 1) tx.delete(refs[index]);
+      else tx.update(refs[index], { count: count - 1, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    });
   });
 }
 async function studentPortalLogin(body, app, req) {
@@ -1196,8 +1223,9 @@ async function studentPortalLogin(body, app, req) {
   if (!/^EDU-STU-[A-F0-9]{10}$/.test(studentId) || !/^\d{6}$/.test(pin)) {
     fail(401, "The Student ID or PIN is incorrect.");
   }
-  await enforceStudentLoginRateLimit(app.firestore(), { studentId });
   const db = app.firestore();
+  const clientIp = getTrustedClientIp(req);
+  await enforceStudentLoginRateLimit(db, studentId, clientIp);
   const matches = await db.collection("students").where("studentId", "==", studentId).limit(2).get();
   if (matches.size !== 1) fail(401, "The Student ID or password is incorrect.");
   const doc = matches.docs[0], student = doc.data(), access = student.studentAccess || {};
@@ -1228,7 +1256,7 @@ async function studentPortalLogin(body, app, req) {
     action: "student.portal_login", targetId: doc.id, outcome: "success",
     source: "edunexa-workflows-api", createdAt: admin.firestore.FieldValue.serverTimestamp()
   });
-  await releaseStudentLoginAttempt(db, studentId);
+  await releaseStudentLoginAttempt(db, studentId, clientIp);
   return { customToken };
 }
 async function issueStudentPortalPin(actor, schoolId, body) {
