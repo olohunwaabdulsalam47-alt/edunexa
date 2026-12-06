@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "edunexa-pwa-v7";
+const CACHE_NAME = "edunexa-pwa-v8";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -8,7 +8,7 @@ const APP_SHELL = [
   "./school-login.html",
   "./school-auth.js?v=20261206-offline1",
   "./school-dashboard.html",
-  "./school-dashboard.js?v=20261206-offline1",
+  "./school-dashboard.js?v=20261206-offline2",
   "./administrator-dashboard.html",
   "./student-portal.html",
   "./parent-portal.html",
