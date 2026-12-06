@@ -1147,10 +1147,13 @@ async function reviewLeaveRequest(actor,schoolId,body){
   if(actor.role!=="administrator"&&!actor.platformAdmin)fail(403,"Only the school administrator can review leave requests.");
   const id=requireText(body.requestId,"Leave request ID",128),decision=body.decision==="approve"?"approved":body.decision==="reject"?"rejected":"";
   if(!decision)fail(400,"Choose approve or reject.");
-  const ref=actor.db.doc("staffLeaveRequests/"+id),snap=await ref.get();
-  if(!snap.exists||snap.data().schoolId!==schoolId)fail(404,"Leave request not found.");
-  if(snap.data().status!=="pending")fail(409,"This leave request has already been reviewed.");
-  await ref.update({status:decision,reviewedBy:actor.uid,reviewedAt:admin.firestore.FieldValue.serverTimestamp(),reviewNote:cleanString(body.note,500)});
+  const ref=actor.db.doc("staffLeaveRequests/"+id);
+  await actor.db.runTransaction(async tx=>{
+    const snap=await tx.get(ref);
+    if(!snap.exists||snap.data().schoolId!==schoolId)fail(404,"Leave request not found.");
+    if(snap.data().status!=="pending")fail(409,"This leave request has already been reviewed.");
+    tx.update(ref,{status:decision,reviewedBy:actor.uid,reviewedAt:admin.firestore.FieldValue.serverTimestamp(),reviewNote:cleanString(body.note,500)});
+  });
   await audit(actor,schoolId,"staff.leave_"+decision,id);return {requestId:id,status:decision};
 }
 
