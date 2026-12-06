@@ -341,7 +341,7 @@ onAuthStateChanged(auth,async user=>{
       if($("administratorProfilePanel"))$("administratorProfilePanel").hidden=true;
       document.querySelectorAll("#settings > .panel").forEach(p=>{if(p.id!=="administratorProfilePanel")p.hidden=true;});
       if(!offlineMode)await loadOwnProfile().catch(e=>{$("teacherProfileStatus").textContent=e.message;});
-      if($("teacherStaffAttendancePanel"))$("teacherStaffAttendancePanel").hidden=false;
+      if($("teacherStaffAttendancePanel"))$("teacherStaffAttendancePanel").hidden=offlineMode;
       if($("teacherLeavePanel"))$("teacherLeavePanel").hidden=false;
       if(!offlineMode)await loadTeacherLeaveRequests().catch(e=>{$("teacherLeaveStatus").textContent=e.message;});
       if($("dashboardPendingAttendancePanel"))$("dashboardPendingAttendancePanel").hidden=true;
@@ -349,7 +349,7 @@ onAuthStateChanged(auth,async user=>{
       if($("attendanceApprovalPanel"))$("attendanceApprovalPanel").hidden=true;
        if($("attendanceCorrectionReviewPanel"))$("attendanceCorrectionReviewPanel").hidden=true;
        if($("attendanceAnalyticsPanel"))$("attendanceAnalyticsPanel").hidden=true;
-       if($("attendanceCorrectionRequestPanel"))$("attendanceCorrectionRequestPanel").hidden=false;
+       if($("attendanceCorrectionRequestPanel"))$("attendanceCorrectionRequestPanel").hidden=offlineMode;
       $("approveAttendance").hidden=true;
       notice(offlineMode?"OFFLINE — using today's previously prepared attendance workspace. Changes will sync when internet returns.":(isStaff?"Staff":"Teacher")+" account verified. Loading students in your assigned classes…");
     }else{
