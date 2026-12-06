@@ -235,7 +235,7 @@ async function loadMyAttendanceCorrections(){const rows=await api("attendance.co
 async function loadAttendanceCorrectionReviews(){const rows=await api("attendance.corrections.list");const pending=rows.filter(x=>x.status==="pending");$("attendanceCorrectionReviewList").innerHTML=pending.length?pending.map(x=>'<div class="review-row"><strong>'+esc(x.date)+' · '+esc(x.studentName)+' ('+esc(x.studentId)+')</strong><p>'+esc(x.className)+' · Current: '+esc(x.currentStatus||"Not supplied")+' · Requested: '+esc(x.requestedStatus)+'</p><p>Reason: '+esc(x.reason)+'</p><button class="btn small" data-correction-decision="approve" data-correction-id="'+esc(x.id)+'">Approve</button> <button class="btn danger small" data-correction-decision="reject" data-correction-id="'+esc(x.id)+'">Reject</button></div>').join(""):'<p class="empty">There are no pending correction requests.</p>';}
 $("attendanceCorrectionReviewList").addEventListener("click",async e=>{const b=e.target.closest("[data-correction-decision]");if(!b)return;const decision=b.dataset.correctionDecision;if(!confirm((decision==="approve"?"Approve":"Reject")+" this attendance correction?"))return;b.disabled=true;try{await api("attendance.correction.review",{correctionId:b.dataset.correctionId,decision});await loadAttendanceCorrectionReviews();}catch(err){alert(err.message);b.disabled=false;}});
 $("refreshAttendanceCorrections").addEventListener("click",()=>loadAttendanceCorrectionReviews().catch(e=>alert(e.message)));
-$("logoutButton").addEventListener("click",async()=>{await signOut(auth);location.replace("./school-login.html");});
+$("logoutButton").addEventListener("click",async()=>{sessionStorage.removeItem("edunexaOfflineSession");await signOut(auth);location.replace("./school-login.html");});
 async function loadPendingAttendance(){
  const rows=await api("attendance.pending");
  setDashboardText("pendingAttendanceCount",rows.length);
@@ -283,7 +283,7 @@ $("teacherStaffCheckIn").addEventListener("click",()=>recordTeacherStaffAttendan
 $("teacherStaffCheckOut").addEventListener("click",()=>recordTeacherStaffAttendance("check_out"));
 onAuthStateChanged(auth,async user=>{
   let offlineLogin=null;
-  if(!user){try{offlineLogin=JSON.parse(sessionStorage.getItem("edunexaOfflineSession")||"null");}catch{}if(!offlineLogin?.uid){location.replace("./school-login.html");return;}const prepared=await attendanceWorkspaceGet(offlineLogin.uid).catch(()=>null);if(!offlineWorkspaceValid(prepared,offlineLogin.uid)||prepared.preparedOffline!==true){sessionStorage.removeItem("edunexaOfflineSession");location.replace("./school-login.html");return;}user={uid:offlineLogin.uid,displayName:prepared.displayName||"Teacher",getIdTokenResult:async()=>{throw new Error("Offline sign-in session.");}};}
+  if(!user){try{offlineLogin=JSON.parse(sessionStorage.getItem("edunexaOfflineSession")||"null");}catch{}if(!offlineLogin?.uid||!Number.isFinite(Number(offlineLogin.issuedAt))||Date.now()-Number(offlineLogin.issuedAt)>12*60*60*1000){sessionStorage.removeItem("edunexaOfflineSession");location.replace("./school-login.html");return;}const prepared=await attendanceWorkspaceGet(offlineLogin.uid).catch(()=>null);if(!offlineWorkspaceValid(prepared,offlineLogin.uid)||prepared.preparedOffline!==true){sessionStorage.removeItem("edunexaOfflineSession");location.replace("./school-login.html");return;}user={uid:offlineLogin.uid,displayName:prepared.displayName||"Teacher",getIdTokenResult:async()=>{throw new Error("Offline sign-in session.");}};}
   currentUser=user;
   if(!offlineLogin)loadSchoolIdentity().catch(()=>{});
   notice("Checking your secure EDUNEXA account…");
@@ -380,7 +380,7 @@ onAuthStateChanged(auth,async user=>{
       if(["teacher","staff"].includes(currentRole)){
         const now=new Date(),localDate=lagosDateString(now),expiresAt=new Date(localDate+"T23:59:59+01:00").getTime();
         const safeStudents=students.filter(s=>s.status==="active"&&teacherClasses.includes(s.className)).map(s=>({id:s.id,studentId:s.studentId||"",name:s.name||"",className:s.className,status:s.status}));
-        await attendanceWorkspacePut({uid:user.uid,role:currentRole,assignedClasses:teacherClasses,students:safeStudents,displayName:(isStaff?token.claims.staffName:token.claims.teacherName)||user.displayName||"",staffId:(isStaff?token.claims.staffId:token.claims.teacherId)||"",localDate, cachedAt:now.toISOString(),expiresAt});
+        const existingWorkspace=await attendanceWorkspaceGet(user.uid).catch(()=>null);await attendanceWorkspacePut({uid:user.uid,role:currentRole,assignedClasses:teacherClasses,students:safeStudents,displayName:(isStaff?token.claims.staffName:token.claims.teacherName)||user.displayName||"",staffId:(isStaff?token.claims.staffId:token.claims.teacherId)||"",localDate,cachedAt:now.toISOString(),expiresAt:existingWorkspace?.preparedOffline?existingWorkspace.expiresAt:expiresAt,preparedOffline:existingWorkspace?.preparedOffline===true,offlinePin:existingWorkspace?.preparedOffline?existingWorkspace.offlinePin:undefined,teacherId:existingWorkspace?.preparedOffline?existingWorkspace.teacherId:undefined});
         $("offlineAttendanceStatus").textContent="Offline attendance is prepared on this device for your assigned classes. It expires at the end of today (Nigeria time).";
       }
     }
