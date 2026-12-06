@@ -305,6 +305,7 @@ onAuthStateChanged(auth,async user=>{
     const portalManagementLink=document.getElementById("portalManagementLink");if(portalManagementLink)portalManagementLink.hidden=currentRole!=="administrator";
     const administrationSectionLabel=document.getElementById("administrationSectionLabel");if(administrationSectionLabel)administrationSectionLabel.hidden=currentRole!=="administrator";
     if(isTeacher||isStaff){
+       if($("teacherOfflineSignInPanel"))$("teacherOfflineSignInPanel").hidden=!isTeacher;
        document.body.classList.add("teacher-staff-dashboard");
        $("studentIdsStatCard").hidden=true;
        $("attendanceConnectionStatCard").hidden=true;
