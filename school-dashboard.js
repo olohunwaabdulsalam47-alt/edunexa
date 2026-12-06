@@ -308,7 +308,15 @@ onAuthStateChanged(auth,async user=>{
        $("adminDashboardStats").hidden=true;
       teacherClasses=Array.isArray(token.claims.assignedClasses)?token.claims.assignedClasses:[];
       if(isStaff&&!offlineMode){const sp=await api("staff.profile.get");teacherClasses=Array.isArray(sp.assignedClasses)?sp.assignedClasses:[];}
-      if(offlineMode)teacherClasses=offlineWorkspace.assignedClasses;
+      if(offlineMode){
+        teacherClasses=offlineWorkspace.assignedClasses;
+        document.querySelectorAll(".nav-link").forEach(link=>{link.hidden=link.dataset.page!=="attendance";});
+        document.querySelectorAll("[data-go]").forEach(link=>{link.hidden=link.dataset.go!=="attendance";});
+        ["teacherStaffAttendancePanel","teacherLeavePanel","attendanceCorrectionRequestPanel"].forEach(id=>{const panel=$(id);if(panel)panel.hidden=true;});
+        const registerPanel=$("register");if(registerPanel)registerPanel.hidden=true;
+        const profilePanel=$("profile");if(profilePanel)profilePanel.hidden=true;
+        const dashboardPanel=$("dashboard");if(dashboardPanel)dashboardPanel.hidden=true;
+      }
       document.querySelector(".profile-info strong").textContent=(isStaff?token.claims.staffName:token.claims.teacherName)||user.displayName||(isStaff?"Staff":"Teacher");
       document.querySelector(".profile-info small").textContent=(isStaff?token.claims.staffId:token.claims.teacherId)||(isStaff?"Authorized Staff":"Authorized Teacher");
       document.querySelector(".avatar").textContent=isStaff?"S":"T";
