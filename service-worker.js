@@ -9,6 +9,8 @@ const APP_SHELL = [
   "./school-dashboard.html",
   "./administrator-dashboard.html",
   "./student-portal.html",
+  "./parent-portal.html",
+  "./staff-dashboard.html",
   "./super-admin.html",
   "./manifest.json",
   "./app-install.js",
