@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "edunexa-pwa-v4";
+const CACHE_NAME = "edunexa-pwa-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,6 +14,7 @@ const APP_SHELL = [
   "./super-admin.html",
   "./manifest.json",
   "./app-install.js",
+  "./edunexa-global.js",
   "./edunexa-mark.svg",
   "./edunexa-192.png",
   "./edunexa-512.png",
