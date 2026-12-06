@@ -6,7 +6,7 @@ const APP_SHELL = [
   "./index.html",
   "./school-registration.html",
   "./school-login.html",
-  "./school-auth.js?v=20261206-offline1",
+  "./school-auth.js?v=20261206-offline2",
   "./school-dashboard.html",
   "./school-dashboard.js?v=20261206-offline2",
   "./administrator-dashboard.html",
