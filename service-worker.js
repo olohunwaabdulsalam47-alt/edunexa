@@ -1,12 +1,13 @@
 "use strict";
 
-const CACHE_NAME = "edunexa-pwa-v5";
+const CACHE_NAME = "edunexa-pwa-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./school-registration.html",
   "./school-login.html",
   "./school-dashboard.html",
+  "./school-dashboard.js?v=20261206-offline1",
   "./administrator-dashboard.html",
   "./student-portal.html",
   "./parent-portal.html",
@@ -47,6 +48,27 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
+
+  // Firebase browser modules are hosted on gstatic. Cache each module after
+  // its first successful online load so the authenticated attendance shell
+  // can start offline on a device that has already signed in.
+  if (url.origin === "https://www.gstatic.com" && url.pathname.startsWith("/firebasejs/13.2.0/")) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const response = await fetch(request);
+        if (response && response.ok) cache.put(request, response.clone()).catch(() => {});
+        return response;
+      } catch (_) {
+        return (await cache.match(request)) || new Response("Firebase module is not available offline. Reconnect and open EDUNEXA once.", {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8" }
+        });
+      }
+    })());
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;
 
   // HTML navigation: prefer the network, then use the requested cached page,
