@@ -30,7 +30,7 @@ export default async function handler(req, res) {
     const headerCheck = {
       keyIdPresent: !!clean(headers["x-daud-key-id"], 128),
       keyIdMatches: clean(headers["x-daud-key-id"], 128) === keyId,
-      timestampValid: /^\\d{10}$/.test(String(headers["x-daud-timestamp"] || "")),
+      timestampValid: /^\d{10}$/.test(String(headers["x-daud-timestamp"] || "")),
       nonceValid: /^[A-Za-z0-9_-]{16,128}$/.test(String(headers["x-daud-nonce"] || "")),
       signatureValid: /^[a-f0-9]{64}$/.test(String(headers["x-daud-signature"] || ""))
     };
