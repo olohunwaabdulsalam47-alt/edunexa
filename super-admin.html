@@ -2630,6 +2630,7 @@ ownerPasswordForm.addEventListener("submit", async event => {
     passkeyLoginButton.textContent = "Verify with phone passkey";
     try {
       await passkeyRequest("/api/passkeys/authenticate-options", {}, await user.getIdToken(true));
+      passkeyPrimaryIsEnrolled = true;
     } catch (checkError) {
       if (!/No owner passkey is enrolled/i.test(checkError.message)) throw checkError;
       passkeyLoginButton.textContent = "Enrol phone passkey";
