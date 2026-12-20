@@ -2610,6 +2610,9 @@ ownerPasswordForm.addEventListener("submit", async event => {
     if (!window.isSecureContext || !navigator.credentials) throw new Error("Passkeys require a secure HTTPS browser on a supported device.");
     const email = document.getElementById("adminEmail").value.trim().toLowerCase();
     const password = document.getElementById("adminPassword").value;
+    // Gate the auth observer before Firebase emits the password-authenticated user.
+    // The dashboard must remain hidden until phone passkey verification succeeds.
+    awaitingPasskeyAfterPassword = true;
     const credential = await signInWithEmailAndPassword(auth, email, password);
     const user = credential.user;
     if (user.uid !== SUPER_ADMIN_UID || String(user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
