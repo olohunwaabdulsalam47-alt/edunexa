@@ -1,5 +1,5 @@
 import { verifyAuthenticationResponse } from "@simplewebauthn/server";
-import { firebaseAdmin, passkeyConfig, readChallenge, consumeChallenge, credentialDocId, assertActiveOwner, noStore, methodOnly, OWNER_UID } from "../_lib/passkeys.js";
+import { firebaseAdmin, passkeyConfig, readChallenge, consumeChallenge, credentialDocId, assertActiveOwner, noStore, methodOnly, OWNER_UID } from "../../lib/passkeys.js";
 
 export default async function handler(req, res) {
   noStore(res);
