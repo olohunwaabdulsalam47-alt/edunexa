@@ -2629,7 +2629,7 @@ ownerPasswordForm.addEventListener("submit", async event => {
     ownerContinueButton.classList.add("hidden");
     passkeyLoginButton.textContent = "Verify with phone passkey";
     try {
-      await passkeyRequest("/api/passkeys/authenticate-options", {});
+      await passkeyRequest("/api/passkeys/authenticate-options", {}, await user.getIdToken(true));
     } catch (checkError) {
       if (!/No owner passkey is enrolled/i.test(checkError.message)) throw checkError;
       passkeyLoginButton.textContent = "Enrol phone passkey";
@@ -2661,10 +2661,10 @@ passkeyLoginButton.addEventListener("click", async () => {
       return;
     }
     passkeyLoginButton.textContent = "Waiting for phone verification…";
-    const started = await passkeyRequest("/api/passkeys/authenticate-options", {});
+    const started = await passkeyRequest("/api/passkeys/authenticate-options", {}, await verifiedOwnerForPasskey.getIdToken(true));
     const browser = await getPasskeyBrowser();
     const assertion = await browser.startAuthentication({ optionsJSON: started.options });
-    const verified = await passkeyRequest("/api/passkeys/authenticate-verify", { challengeId: started.challengeId, response: assertion });
+    const verified = await passkeyRequest("/api/passkeys/authenticate-verify", { challengeId: started.challengeId, response: assertion }, await verifiedOwnerForPasskey.getIdToken(true));
     const result = await signInWithCustomToken(auth, verified.customToken);
     awaitingPasskeyAfterPassword = false;
     verifiedOwnerForPasskey = null;
