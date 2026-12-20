@@ -2589,7 +2589,11 @@ async function verifySuperAdmin(user) {
 
 const passkeyLoginButton = document.getElementById("passkeyLoginButton");
 const passkeyEnrollButton = document.getElementById("passkeyEnrollButton");
-const passkeyBrowser = await import("https://cdn.jsdelivr.net/npm/@simplewebauthn/browser@13.2.2/+esm");
+let passkeyBrowser = null;
+async function getPasskeyBrowser() {
+  if (!passkeyBrowser) passkeyBrowser = await import("https://cdn.jsdelivr.net/npm/@simplewebauthn/browser@13.2.2/+esm");
+  return passkeyBrowser;
+}
 
 async function passkeyRequest(path, body, idToken) {
   const headers = { "Content-Type": "application/json" };
@@ -2612,7 +2616,8 @@ passkeyLoginButton.addEventListener("click", async () => {
   passkeyLoginButton.textContent = "Waiting for phone verification…";
   try {
     const started = await passkeyRequest("/api/passkeys/authenticate-options", {});
-    const assertion = await passkeyBrowser.startAuthentication({ optionsJSON: started.options });
+    const browser = await getPasskeyBrowser();
+    const assertion = await browser.startAuthentication({ optionsJSON: started.options });
     const verified = await passkeyRequest("/api/passkeys/authenticate-verify", {
       challengeId: started.challengeId, response: assertion
     });
@@ -2644,7 +2649,8 @@ passkeyEnrollButton.addEventListener("click", async () => {
   try {
     const idToken = await user.getIdToken(true);
     const started = await passkeyRequest("/api/passkeys/register-options", {}, idToken);
-    const attestation = await passkeyBrowser.startRegistration({ optionsJSON: started.options });
+    const browser = await getPasskeyBrowser();
+    const attestation = await browser.startRegistration({ optionsJSON: started.options });
     await passkeyRequest("/api/passkeys/register-verify", {
       challengeId: started.challengeId, response: attestation
     }, idToken);
