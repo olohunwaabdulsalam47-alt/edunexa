@@ -959,16 +959,29 @@ button{
     </div>
 
     <div class="login-heading">
-      <h2>Secure Owner Access</h2>
-      <p>Use your phone's screen lock to access the EDUNEXA Super Admin workspace.</p>
+      <h2>Step 1 — Owner Verification</h2>
+      <p>Sign in with your authorised administrator email and password. Phone passkey verification follows.</p>
     </div>
 
-    <div class="login-actions">
-      <button type="button" id="passkeyPrimaryButton" class="primary-btn login-button" style="width:100%;">
-        Checking phone passkey…
-      </button>
+    <form id="ownerPasswordForm" class="login-actions">
+      <div class="form-group">
+        <label for="adminEmail">Administrator Email</label>
+        <input class="form-control" id="adminEmail" type="email" autocomplete="username" required placeholder="Enter your authorised email">
+      </div>
+      <div class="form-group">
+        <label for="adminPassword">Password</label>
+        <input class="form-control" id="adminPassword" type="password" autocomplete="current-password" required placeholder="Enter your password">
+      </div>
+      <button type="submit" id="ownerContinueButton" class="primary-btn login-button" style="width:100%;">Continue to phone passkey</button>
+      <div id="passkeyStep" class="hidden" style="margin-top:18px;">
+        <div class="login-heading" style="margin-bottom:12px;">
+          <h2>Step 2 — Phone Passkey</h2>
+          <p>Verify with your phone's fingerprint, face unlock, or screen-lock PIN.</p>
+        </div>
+        <button type="button" id="passkeyPrimaryButton" class="primary-btn login-button" style="width:100%;">Verify with phone passkey</button>
+      </div>
       <div id="loginMessage" class="login-message" aria-live="polite"></div>
-    </div>
+    </form>
 
     <div class="login-footer">
       EDUNEXA — One Platform. Every School. Endless Possibilities.
@@ -2437,6 +2450,11 @@ async function verifySuperAdmin(user) {
 
     }
 
+    if (awaitingPasskeyAfterPassword) {
+      verificationInProgress = false;
+      return;
+    }
+
     const userEmail = String(user.email || "").toLowerCase();
 
     if (
@@ -2553,8 +2571,13 @@ async function verifySuperAdmin(user) {
 ========================================= */
 
 const passkeyLoginButton = document.getElementById("passkeyPrimaryButton");
-const passkeyEnrollButton = document.getElementById("passkeyEnrollButton");
+const ownerPasswordForm = document.getElementById("ownerPasswordForm");
+const ownerContinueButton = document.getElementById("ownerContinueButton");
+const passkeyStep = document.getElementById("passkeyStep");
+let awaitingPasskeyAfterPassword = false;
+let verifiedOwnerForPasskey = null;
 let passkeyBrowser = null;
+
 async function getPasskeyBrowser() {
   if (!passkeyBrowser) passkeyBrowser = await import("https://cdn.jsdelivr.net/npm/@simplewebauthn/browser@13.2.2/+esm");
   return passkeyBrowser;
@@ -2563,90 +2586,97 @@ async function getPasskeyBrowser() {
 async function passkeyRequest(path, body, idToken) {
   const headers = { "Content-Type": "application/json" };
   if (idToken) headers.Authorization = "Bearer " + idToken;
-  const response = await fetch(path, {
-    method: "POST", headers, cache: "no-store",
-    body: JSON.stringify(body || {})
-  });
+  const response = await fetch(path, { method: "POST", headers, cache: "no-store", body: JSON.stringify(body || {}) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.ok) throw new Error(data.error || "Secure passkey request failed.");
   return data;
 }
 
-let passkeyPrimaryIsEnrolled = false;
 async function enrolPhonePasskey(user) {
-  if (!user || user.uid !== SUPER_ADMIN_UID || String(user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
-    throw new Error("Authorised owner verification is required.");
-  }
   const idToken = await user.getIdToken(true);
   const started = await passkeyRequest("/api/passkeys/register-options", {}, idToken);
   const browser = await getPasskeyBrowser();
   const attestation = await browser.startRegistration({ optionsJSON: started.options });
-  await passkeyRequest("/api/passkeys/register-verify", {
-    challengeId: started.challengeId, response: attestation
-  }, idToken);
-  passkeyPrimaryIsEnrolled = true;
-  passkeyLoginButton.textContent = "Sign in with phone passkey";
-  showLoginMessage("Phone passkey enrolled successfully.", "success");
+  await passkeyRequest("/api/passkeys/register-verify", { challengeId: started.challengeId, response: attestation }, idToken);
+  showLoginMessage("Phone passkey enrolled. Complete Step 2 to enter SuperAdmin.", "success");
 }
 
+ownerPasswordForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  ownerContinueButton.disabled = true;
+  ownerContinueButton.textContent = "Verifying owner…";
+  try {
+    if (!window.isSecureContext || !navigator.credentials) throw new Error("Passkeys require a secure HTTPS browser on a supported device.");
+    const email = document.getElementById("adminEmail").value.trim().toLowerCase();
+    const password = document.getElementById("adminPassword").value;
+    const credential = await signInWithEmailAndPassword(auth, email, password);
+    const user = credential.user;
+    if (user.uid !== SUPER_ADMIN_UID || String(user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      await signOut(auth);
+      throw new Error("This account is not the authorised EDUNEXA Super Admin.");
+    }
+    const adminSnapshot = await getDoc(doc(db, "admins", user.uid));
+    if (!adminSnapshot.exists() || adminSnapshot.data().role !== "super_admin" || adminSnapshot.data().active !== true) {
+      await signOut(auth);
+      throw new Error("The Super Admin account is inactive or not authorised.");
+    }
+    awaitingPasskeyAfterPassword = true;
+    verifiedOwnerForPasskey = user;
+    document.getElementById("adminEmail").readOnly = true;
+    document.getElementById("adminPassword").readOnly = true;
+    passkeyStep.classList.remove("hidden");
+    ownerContinueButton.classList.add("hidden");
+    passkeyLoginButton.textContent = "Verify with phone passkey";
+    try {
+      await passkeyRequest("/api/passkeys/authenticate-options", {});
+    } catch (checkError) {
+      if (!/No owner passkey is enrolled/i.test(checkError.message)) throw checkError;
+      passkeyLoginButton.textContent = "Enrol phone passkey";
+      showLoginMessage("Owner verified. Enrol this phone to complete secure setup.", "success");
+      return;
+    }
+    showLoginMessage("Step 1 complete. Now approve Step 2 with your phone passkey.", "success");
+  } catch (error) {
+    awaitingPasskeyAfterPassword = false;
+    verifiedOwnerForPasskey = null;
+    showLoginMessage(error.message || "Owner verification failed.");
+  } finally {
+    ownerContinueButton.disabled = false;
+    ownerContinueButton.textContent = "Continue to phone passkey";
+  }
+});
+
 passkeyLoginButton.addEventListener("click", async () => {
-  if (!window.isSecureContext || !navigator.credentials) {
-    showLoginMessage("Passkeys require a secure HTTPS browser on a supported device.");
+  if (!verifiedOwnerForPasskey) {
+    showLoginMessage("Complete Step 1 with your authorised email and password first.");
     return;
   }
   passkeyLoginButton.disabled = true;
   try {
-    if (!passkeyPrimaryIsEnrolled) {
-      try {
-        await passkeyRequest("/api/passkeys/authenticate-options", {});
-        passkeyPrimaryIsEnrolled = true;
-      } catch (checkError) {
-        if (!/No owner passkey is enrolled/i.test(checkError.message)) throw checkError;
-        const email = window.prompt("First-time setup: enter your authorised Super Admin email.");
-        if (!email) throw new Error("Owner verification cancelled.");
-        const password = window.prompt("Enter your existing Super Admin password to authorise this phone.");
-        if (!password) throw new Error("Owner verification cancelled.");
-        const credential = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
-        await enrolPhonePasskey(credential.user);
-        return;
-      }
+    if (passkeyLoginButton.textContent.includes("Enrol")) {
+      await enrolPhonePasskey(verifiedOwnerForPasskey);
+      passkeyLoginButton.textContent = "Verify with phone passkey";
+      return;
     }
     passkeyLoginButton.textContent = "Waiting for phone verification…";
     const started = await passkeyRequest("/api/passkeys/authenticate-options", {});
     const browser = await getPasskeyBrowser();
     const assertion = await browser.startAuthentication({ optionsJSON: started.options });
-    const verified = await passkeyRequest("/api/passkeys/authenticate-verify", {
-      challengeId: started.challengeId, response: assertion
-    });
-    await signInWithCustomToken(auth, verified.customToken);
-    showLoginMessage("Phone passkey verified. Opening EDUNEXA…", "success");
+    const verified = await passkeyRequest("/api/passkeys/authenticate-verify", { challengeId: started.challengeId, response: assertion });
+    const result = await signInWithCustomToken(auth, verified.customToken);
+    awaitingPasskeyAfterPassword = false;
+    verifiedOwnerForPasskey = null;
+    await verifySuperAdmin(result.user);
+    showLoginMessage("Both sign-in steps verified. Welcome to EDUNEXA.", "success");
   } catch (error) {
-    console.error("Phone passkey access failed:", error);
-    showLoginMessage(error.name === "NotAllowedError"
-      ? "Phone verification was cancelled or timed out. Please try again."
-      : (error.message || "Phone passkey access failed."));
+    showLoginMessage(error.name === "NotAllowedError" ? "Phone verification was cancelled or timed out. Please try again." : (error.message || "Phone passkey verification failed."));
   } finally {
     passkeyLoginButton.disabled = false;
-    passkeyLoginButton.textContent = passkeyPrimaryIsEnrolled ? "Sign in with phone passkey" : "Enrol phone passkey";
+    if (verifiedOwnerForPasskey) passkeyLoginButton.textContent = passkeyPrimaryIsEnrolled ? "Verify with phone passkey" : "Enrol phone passkey";
   }
 });
+let passkeyPrimaryIsEnrolled = false;
 
-async function refreshPrimaryPasskeyButton() {
-  try {
-    await passkeyRequest("/api/passkeys/authenticate-options", {});
-    passkeyPrimaryIsEnrolled = true;
-    passkeyLoginButton.textContent = "Sign in with phone passkey";
-  } catch (error) {
-    if (/No owner passkey is enrolled/i.test(error.message)) {
-      passkeyPrimaryIsEnrolled = false;
-      passkeyLoginButton.textContent = "Enrol phone passkey";
-    } else {
-      passkeyLoginButton.textContent = "Enrol / sign in with phone passkey";
-      showLoginMessage("Passkey service could not be checked. Tap to retry.");
-    }
-  }
-}
-refreshPrimaryPasskeyButton();
 
 
 /* =========================================
