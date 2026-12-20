@@ -1,5 +1,5 @@
 import { generateAuthenticationOptions } from "@simplewebauthn/server";
-import { firebaseAdmin, passkeyConfig, challengeId, saveChallenge, noStore, methodOnly, OWNER_UID } from "../_lib/passkeys.js";
+import { firebaseAdmin, passkeyConfig, challengeId, saveChallenge, noStore, methodOnly, OWNER_UID } from "../../lib/passkeys.js";
 
 export default async function handler(req, res) {
   noStore(res);
