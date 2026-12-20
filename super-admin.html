@@ -2455,6 +2455,16 @@ async function verifySuperAdmin(user) {
       return;
     }
 
+    // Never restore the dashboard from Firebase persistence alone. A fresh phone
+    // passkey assertion must have succeeded in this page session.
+    if (passkeyVerifiedUid !== user.uid) {
+      loginScreen.classList.remove("hidden");
+      adminApp.classList.add("hidden");
+      verificationInProgress = false;
+      await signOut(auth);
+      return;
+    }
+
     const userEmail = String(user.email || "").toLowerCase();
 
     if (
@@ -2576,6 +2586,8 @@ const ownerContinueButton = document.getElementById("ownerContinueButton");
 const passkeyStep = document.getElementById("passkeyStep");
 let awaitingPasskeyAfterPassword = false;
 let verifiedOwnerForPasskey = null;
+// A persisted Firebase session is not proof of a passkey assertion in this page session.
+let passkeyVerifiedUid = null;
 let passkeyBrowser = null;
 
 async function getPasskeyBrowser() {
@@ -2669,6 +2681,8 @@ passkeyLoginButton.addEventListener("click", async () => {
     const browser = await getPasskeyBrowser();
     const assertion = await browser.startAuthentication({ optionsJSON: started.options });
     const verified = await passkeyRequest("/api/passkeys/authenticate-verify", { challengeId: started.challengeId, response: assertion }, await verifiedOwnerForPasskey.getIdToken(true));
+    // Mark this page session only after the server has verified the passkey assertion.
+    passkeyVerifiedUid = verified.uid || verified.user?.uid || verified.ownerUid || verifiedOwnerForPasskey.uid;
     const result = await signInWithCustomToken(auth, verified.customToken);
     awaitingPasskeyAfterPassword = false;
     verifiedOwnerForPasskey = null;
