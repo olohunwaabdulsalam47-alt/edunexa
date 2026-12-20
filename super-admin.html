@@ -2598,6 +2598,7 @@ async function enrolPhonePasskey(user) {
   const browser = await getPasskeyBrowser();
   const attestation = await browser.startRegistration({ optionsJSON: started.options });
   await passkeyRequest("/api/passkeys/register-verify", { challengeId: started.challengeId, response: attestation }, idToken);
+  passkeyPrimaryIsEnrolled = true;
   showLoginMessage("Phone passkey enrolled. Complete Step 2 to enter SuperAdmin.", "success");
 }
 
@@ -2635,6 +2636,7 @@ ownerPasswordForm.addEventListener("submit", async event => {
       showLoginMessage("Owner verified. Enrol this phone to complete secure setup.", "success");
       return;
     }
+    passkeyPrimaryIsEnrolled = true;
     showLoginMessage("Step 1 complete. Now approve Step 2 with your phone passkey.", "success");
   } catch (error) {
     awaitingPasskeyAfterPassword = false;
