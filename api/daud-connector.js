@@ -47,14 +47,17 @@ export default async function handler(req, res) {
       signal: AbortSignal.timeout(8000)
     });
     const decision = await response.json().catch(() => ({}));
-    if (!response.ok || decision.authorized !== true || decision.siteId !== siteId || decision.capability !== capability) {
+    if (!response.ok || decision.authorized !== true || decision.siteId !== siteId || decision.capability !== capability || typeof decision.permitted !== "boolean") {
       return res.status(response.status === 409 ? 409 : 403).json({ error: "DAUD did not authorise this capability." });
+    }
+    if (decision.permitted !== true) {
+      return res.status(200).json({ authorized: true, permitted: false, capability, siteId, data: null });
     }
     const generatedAt = new Date().toISOString();
     const data = capability === "health:read"
       ? { service: "EDUNEXA", status: "online", generatedAt }
       : { service: "EDUNEXA", platform: "school workspace", status: "online", generatedAt };
-    return res.status(200).json({ authorized: true, capability, siteId, data });
+    return res.status(200).json({ authorized: true, permitted: true, capability, siteId, data });
   } catch (error) {
     const status = Number(error.status) || 502;
     return res.status(status).json({ error: status === 503 ? error.message : "EDUNEXA connector could not complete the signed DAUD check." });
