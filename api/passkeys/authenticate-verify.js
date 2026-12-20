@@ -1,11 +1,12 @@
 import { verifyAuthenticationResponse } from "@simplewebauthn/server";
-import { firebaseAdmin, passkeyConfig, readChallenge, consumeChallenge, credentialDocId, assertActiveOwner, noStore, methodOnly, OWNER_UID } from "../../lib/passkeys.js";
+import { firebaseAdmin, passkeyConfig, requireOwnerBearer, readChallenge, consumeChallenge, credentialDocId, assertActiveOwner, noStore, methodOnly, OWNER_UID } from "../../lib/passkeys.js";
 
 export default async function handler(req, res) {
   noStore(res);
   if (!methodOnly(req, res)) return;
   try {
     const app = firebaseAdmin();
+    await requireOwnerBearer(req, app);
     const { origin, rpID } = passkeyConfig(req);
     const { challengeId, response } = req.body || {};
     const { ref, data } = await readChallenge(app, challengeId, "authentication");
