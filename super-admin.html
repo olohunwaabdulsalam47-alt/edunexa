@@ -1113,7 +1113,7 @@ button{
       </div>
 
       <div class="topbar-right">
-        <button type="button" id="passkeyEnrollButton" class="secondary-btn" style="font-size:10px;padding:9px 11px;">Enrol phone passkey</button>
+        
         <div class="secure-label">
           <span>●</span>
           Secure Admin
@@ -2647,38 +2647,6 @@ async function refreshPrimaryPasskeyButton() {
   }
 }
 refreshPrimaryPasskeyButton();
-
-passkeyEnrollButton.addEventListener("click", async () => {
-  const user = auth.currentUser;
-  if (!user || user.uid !== SUPER_ADMIN_UID) {
-    window.alert("Sign in with your existing authorised owner account before enrolling a passkey.");
-    return;
-  }
-  if (!window.isSecureContext || !navigator.credentials) {
-    window.alert("Passkey enrolment requires HTTPS and a supported phone browser.");
-    return;
-  }
-  passkeyEnrollButton.disabled = true;
-  passkeyEnrollButton.textContent = "Preparing passkey…";
-  try {
-    const idToken = await user.getIdToken(true);
-    const started = await passkeyRequest("/api/passkeys/register-options", {}, idToken);
-    const browser = await getPasskeyBrowser();
-    const attestation = await browser.startRegistration({ optionsJSON: started.options });
-    await passkeyRequest("/api/passkeys/register-verify", {
-      challengeId: started.challengeId, response: attestation
-    }, idToken);
-    window.alert("This phone passkey has been enrolled. Sign out and test “Sign in with phone passkey”.");
-  } catch (error) {
-    console.error("Phone passkey enrolment failed:", error);
-    window.alert(error.name === "NotAllowedError"
-      ? "Passkey enrolment was cancelled or timed out."
-      : (error.message || "Unable to enrol this phone passkey."));
-  } finally {
-    passkeyEnrollButton.disabled = false;
-    passkeyEnrollButton.textContent = "Enrol phone passkey";
-  }
-});
 
 
 /* =========================================
