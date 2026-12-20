@@ -27,11 +27,16 @@ export default async function handler(req, res) {
     const capability = clean(req.body?.capability, 64);
     if (!allowed.has(capability)) return res.status(403).json({ error: "This adapter only supports overview:read and health:read." });
     const headers = req.headers || {};
-    if (clean(headers["x-daud-key-id"], 128) !== keyId ||
-        !/^\d{10}$/.test(String(headers["x-daud-timestamp"] || "")) ||
-        !/^[A-Za-z0-9_-]{16,128}$/.test(String(headers["x-daud-nonce"] || "")) ||
-        !/^[a-f0-9]{64}$/.test(String(headers["x-daud-signature"] || ""))) {
-      return res.status(401).json({ error: "Signed DAUD connector headers are missing or malformed." });
+    const headerCheck = {
+      keyIdPresent: !!clean(headers["x-daud-key-id"], 128),
+      keyIdMatches: clean(headers["x-daud-key-id"], 128) === keyId,
+      timestampValid: /^\\d{10}$/.test(String(headers["x-daud-timestamp"] || "")),
+      nonceValid: /^[A-Za-z0-9_-]{16,128}$/.test(String(headers["x-daud-nonce"] || "")),
+      signatureValid: /^[a-f0-9]{64}$/.test(String(headers["x-daud-signature"] || ""))
+    };
+    if (!headerCheck.keyIdMatches || !headerCheck.timestampValid || !headerCheck.nonceValid || !headerCheck.signatureValid) {
+      console.error("DAUD connector header validation failed", headerCheck);
+      return res.status(401).json({ error: "Signed DAUD connector headers failed validation: " + Object.entries(headerCheck).map(([key, value]) => key + "=" + value).join(", ") });
     }
     const body = { capability };
     const response = await fetch(base + "/api/connector/" + encodeURIComponent(siteId) + "/authorize", {
