@@ -993,6 +993,10 @@ button{
         Sign In to Super Admin
       </button>
 
+      <button type="button" id="passkeyLoginButton" class="secondary-btn login-button" style="margin-top:10px;width:100%;">
+        Sign in with phone passkey
+      </button>
+
       <div id="loginMessage" class="login-message" aria-live="polite"></div>
 
     </form>
@@ -1140,6 +1144,7 @@ button{
       </div>
 
       <div class="topbar-right">
+        <button type="button" id="passkeyEnrollButton" class="secondary-btn" style="font-size:10px;padding:9px 11px;">Enrol phone passkey</button>
         <div class="secure-label">
           <span>●</span>
           Secure Admin
@@ -2040,6 +2045,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/13.2.0/firebas
 import {
   getAuth,
   signInWithEmailAndPassword,
+  signInWithCustomToken,
   signOut,
   onAuthStateChanged,
   setPersistence,
@@ -2575,6 +2581,84 @@ async function verifySuperAdmin(user) {
   }
 
 }
+
+
+/* =========================================
+   PHONE PASSKEY SIGN-IN & ENROLMENT
+========================================= */
+
+const passkeyLoginButton = document.getElementById("passkeyLoginButton");
+const passkeyEnrollButton = document.getElementById("passkeyEnrollButton");
+const passkeyBrowser = await import("https://cdn.jsdelivr.net/npm/@simplewebauthn/browser@13.2.2/+esm");
+
+async function passkeyRequest(path, body, idToken) {
+  const headers = { "Content-Type": "application/json" };
+  if (idToken) headers.Authorization = "Bearer " + idToken;
+  const response = await fetch(path, {
+    method: "POST", headers, cache: "no-store",
+    body: JSON.stringify(body || {})
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.ok) throw new Error(data.error || "Secure passkey request failed.");
+  return data;
+}
+
+passkeyLoginButton.addEventListener("click", async () => {
+  if (!window.isSecureContext || !navigator.credentials) {
+    showLoginMessage("Passkeys require a secure HTTPS browser on a supported device.");
+    return;
+  }
+  passkeyLoginButton.disabled = true;
+  passkeyLoginButton.textContent = "Waiting for phone verification…";
+  try {
+    const started = await passkeyRequest("/api/passkeys/authenticate-options", {});
+    const assertion = await passkeyBrowser.startAuthentication({ optionsJSON: started.options });
+    const verified = await passkeyRequest("/api/passkeys/authenticate-verify", {
+      challengeId: started.challengeId, response: assertion
+    });
+    await signInWithCustomToken(auth, verified.customToken);
+    showLoginMessage("Phone passkey verified. Opening EDUNEXA…", "success");
+  } catch (error) {
+    console.error("Phone passkey sign-in failed:", error);
+    showLoginMessage(error.name === "NotAllowedError"
+      ? "Passkey request was cancelled or timed out. Please try again."
+      : (error.message || "Phone passkey sign-in failed."));
+  } finally {
+    passkeyLoginButton.disabled = false;
+    passkeyLoginButton.textContent = "Sign in with phone passkey";
+  }
+});
+
+passkeyEnrollButton.addEventListener("click", async () => {
+  const user = auth.currentUser;
+  if (!user || user.uid !== SUPER_ADMIN_UID) {
+    window.alert("Sign in with your existing authorised owner account before enrolling a passkey.");
+    return;
+  }
+  if (!window.isSecureContext || !navigator.credentials) {
+    window.alert("Passkey enrolment requires HTTPS and a supported phone browser.");
+    return;
+  }
+  passkeyEnrollButton.disabled = true;
+  passkeyEnrollButton.textContent = "Preparing passkey…";
+  try {
+    const idToken = await user.getIdToken(true);
+    const started = await passkeyRequest("/api/passkeys/register-options", {}, idToken);
+    const attestation = await passkeyBrowser.startRegistration({ optionsJSON: started.options });
+    await passkeyRequest("/api/passkeys/register-verify", {
+      challengeId: started.challengeId, response: attestation
+    }, idToken);
+    window.alert("This phone passkey has been enrolled. Sign out and test “Sign in with phone passkey”.");
+  } catch (error) {
+    console.error("Phone passkey enrolment failed:", error);
+    window.alert(error.name === "NotAllowedError"
+      ? "Passkey enrolment was cancelled or timed out."
+      : (error.message || "Unable to enrol this phone passkey."));
+  } finally {
+    passkeyEnrollButton.disabled = false;
+    passkeyEnrollButton.textContent = "Enrol phone passkey";
+  }
+});
 
 
 /* =========================================
