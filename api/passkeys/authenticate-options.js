@@ -1,11 +1,12 @@
 import { generateAuthenticationOptions } from "@simplewebauthn/server";
-import { firebaseAdmin, passkeyConfig, challengeId, saveChallenge, noStore, methodOnly, OWNER_UID } from "../../lib/passkeys.js";
+import { firebaseAdmin, passkeyConfig, requireOwnerBearer, challengeId, saveChallenge, noStore, methodOnly, OWNER_UID } from "../../lib/passkeys.js";
 
 export default async function handler(req, res) {
   noStore(res);
   if (!methodOnly(req, res)) return;
   try {
     const app = firebaseAdmin();
+    await requireOwnerBearer(req, app);
     const { rpID } = passkeyConfig(req);
     const saved = await app.firestore().collection("superAdminPasskeys").where("ownerUid", "==", OWNER_UID).get();
     if (saved.empty) return res.status(404).json({ ok: false, error: "No owner passkey is enrolled yet. Use the existing owner sign-in to enrol this phone." });
